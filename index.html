@@ -288,6 +288,18 @@ body{background:linear-gradient(180deg,color-mix(in srgb,var(--primary) 11%,var(
   .tiles{grid-template-columns:repeat(5,1fr)}
   .authcard{max-width:430px;padding:34px 30px}
 }
+.avatar{flex:none;width:44px;height:44px;border-radius:50%;border:0;padding:0;background:var(--primary);color:var(--on-primary);font-family:var(--display);font-size:19px;line-height:1;display:grid;place-items:center;box-shadow:0 0 0 3px var(--surface),var(--card-shadow)}
+.avatar.big{width:64px;height:64px;font-size:28px;background:var(--accent);color:#1d1503;box-shadow:none}
+.mrow .avatar{width:40px;height:40px;font-size:17px;box-shadow:none}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:4px 16px;box-shadow:var(--card-shadow)}
+.irow{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);font-size:15px}
+.irow:last-child{border-bottom:0}
+.irow span{color:var(--muted)}
+.irow b{font-weight:600;overflow-wrap:anywhere;text-align:end}
+.card .fld{margin:14px 0}
+.stat{border-top-color:var(--primary)}
+nav button[hidden]{display:none!important}
+@media (max-width:899px){nav [data-tab="account"],nav [data-tab="admin"]{display:none!important}}
 </style>
 </head>
 <body>
@@ -298,7 +310,7 @@ body{background:linear-gradient(180deg,color-mix(in srgb,var(--primary) 11%,var(
       <div class="sync" id="sync" aria-live="polite"></div>
     </div>
     <div class="dates"><b id="greg"></b><span id="hijri"></span></div>
-    <button class="ghost" id="signout" type="button">خروج</button>
+    <button class="avatar" id="me" type="button" aria-label="حسابي"><span id="meinit">؟</span></button>
   </header>
   <div id="notice" hidden></div>
   <main id="view"></main>
@@ -308,6 +320,8 @@ body{background:linear-gradient(180deg,color-mix(in srgb,var(--primary) 11%,var(
     <button class="fab" id="fab" type="button" aria-label="أضف بالصوت أو الكتابة"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg></button>
     <button type="button" data-tab="sections"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>الأقسام</button>
     <button type="button" data-tab="money"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="6" width="18" height="13" rx="2"></rect><path d="M3 10.5h18M15.5 15h2"></path></svg>المال</button>
+    <button type="button" data-tab="account"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg>حسابي</button>
+    <button type="button" data-tab="admin" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"></path><path d="M9 12l2 2 4-4"></path></svg>الإدارة</button>
   </nav>
   <div id="toast" role="status"><span id="toastmsg"></span><button type="button" id="undo" hidden>تراجع</button></div>
   <div id="auth"><div class="authcard"><div class="mark">زِمام</div><p class="tag">زمام أمورك بيدك</p><div id="authbody"></div></div></div>
@@ -394,7 +408,7 @@ function nowPeriod(){const t=new Date().getHours()+new Date().getMinutes()/60;
 const CHECK='<svg viewBox="0 0 24 24" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>';
 
 /* ---------- storage + auth ---------- */
-let userName="",sb=null,userId=null,authMode="in",authBusy=false,rec=null,recChunks=[],recTimer=0,recCancel=false;
+let me=null,isAdmin=false,admin={rows:null,state:"idle"},userName="",sb=null,userId=null,authMode="in",authBusy=false,rec=null,recChunks=[],recTimer=0,recCancel=false;
 const fresh=()=>({items:[],sections:defaults(),money:{salary:0,fixed:[]}});
 function setSync(t,err){const s=$("sync");s.textContent=t;s.className="sync"+(err?" err":"");}
 function note(t){const n=$("notice");n.textContent=t;n.hidden=!t;}
@@ -428,6 +442,8 @@ async function enter(id){
     ensureSections();loaded=true;note("");
   }catch(e){note("تعذّر تحميل بياناتك، فما راح ينحفظ اللي تضيفه الآن. حدّث الصفحة وجرّب.");}
   clearTimeout(timer);loading=false;render();
+  try{await sb.from("zm_members").upsert({user_id:id,last_seen:new Date().toISOString()});}catch(e){}
+  try{const a=await sb.rpc("zm_is_admin");if(userId===id){isAdmin=!a.error&&a.data===true;render();}}catch(e){}
 }
 function showAuth(){if(sheetMode)closeSheet();$("auth").hidden=false;renderAuth();}
 function authMsg(t,kind){const m=$("authmsg");if(m){m.textContent=t||"";m.className="authmsg"+(kind?" "+kind:"");}}
@@ -477,15 +493,66 @@ async function boot(){
   sb.auth.onAuthStateChange((ev,session)=>{
     if(ev==="PASSWORD_RECOVERY"){authMode="newpass";showAuth();return;}
     const id=session&&session.user?session.user.id:null;
-    userName=id?String((session.user.user_metadata||{}).full_name||"").slice(0,40):"";
+    userName=id?String((session.user.user_metadata||{}).full_name||"").slice(0,40):"";me=id?session.user:null;
     if(id){if(id!==userId&&authMode!=="newpass"){userId=id;setTimeout(()=>enter(id),0);}}
-    else if(userId||ev==="INITIAL_SESSION"||ev==="SIGNED_OUT"){userId=null;loaded=false;S=fresh();showAuth();}
+    else if(userId||ev==="INITIAL_SESSION"||ev==="SIGNED_OUT"){userId=null;loaded=false;S=fresh();isAdmin=false;admin={rows:null,state:"idle"};paintMe();showAuth();}
   });
 }
 function greet(){
   if(userName)return h("div",{class:"lbl"},"حياك الله يا "+userName);
   if(!userId)return null;
   return h("button",{class:"link",type:"button",style:"color:inherit;padding:4px 0",onclick:()=>{sheetMode="name";$("backdrop").classList.add("open");renderSheet();const f=$("myname");if(f)f.focus();}},"أضف اسمك");
+}
+const initial=()=>{const n=(userName||"").trim();return n?n[0]:"؟";};
+function paintMe(){const i=$("meinit");if(i)i.textContent=initial();const b=document.querySelector('nav [data-tab="admin"]');if(b)b.hidden=!isAdmin;}
+const fmtD=x=>{try{return x?new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn",{day:"numeric",month:"long",year:"numeric"}).format(new Date(x)):"—";}catch(e){return "—";}};
+const infoRow=(l,v)=>h("div",{class:"irow"},h("span",{},l),h("b",{},v));
+const stat=(n,l)=>h("div",{class:"tile stat"},h("b",{},n),h("span",{},l));
+function viewAccount(){
+  const tasks=S.items.filter(i=>i.kind==="task"),done=tasks.filter(i=>st(i)==="done").length;
+  const debts=S.items.filter(i=>i.kind==="debt"&&!i.settled).length,email=me&&me.email?me.email:"—";
+  const nm=h("input",{type:"text",id:"accname",maxlength:"40",autocomplete:"name"});nm.value=userName;
+  const pw=h("input",{type:"password",id:"accpass",minlength:"8",autocomplete:"new-password",dir:"ltr"});
+  const saveName=h("button",{class:"ghost",type:"button",onclick:async()=>{
+    const n=nm.value.trim().replace(/\s+/g," ").slice(0,40);if(n.length<2){toast("اكتب اسمك.");nm.focus();return;}
+    saveName.disabled=true;const r=await sb.auth.updateUser({data:{full_name:n}});saveName.disabled=false;
+    if(r.error){toast("ما انحفظ الاسم. تأكد من الاتصال وجرّب.");return;}userName=n;render();toast("انحفظ اسمك");}},"احفظ");
+  const savePw=h("button",{class:"ghost",type:"button",onclick:async()=>{
+    if(pw.value.length<8){toast("كلمة المرور لازم 8 خانات أو أكثر.");pw.focus();return;}
+    savePw.disabled=true;const r=await sb.auth.updateUser({password:pw.value});savePw.disabled=false;
+    if(r.error){toast(authErr(r.error));return;}pw.value="";toast("تغيّرت كلمة المرور");}},"غيّر");
+  return [h("div",{class:"hero"},h("span",{class:"avatar big","aria-hidden":"true"},initial()),
+      h("div",{},h("div",{class:"big"},userName||"بدون اسم"),h("div",{class:"lbl"},h("bdi",{},email)))),
+    h("h2",{},"معلومات الحساب"),
+    h("div",{class:"card"},infoRow("الاسم",userName||"—"),infoRow("الإيميل",h("bdi",{},email)),
+      infoRow("تاريخ التسجيل",fmtD(me&&me.created_at)),infoRow("آخر دخول",fmtD(me&&me.last_sign_in_at)),infoRow("نوع الحساب",isAdmin?"مدير الموقع":"مستخدم")),
+    h("h2",{},"ملخص بياناتك"),
+    h("div",{class:"tiles"},stat(tasks.length,"مهمة"),stat(done,"منجزة"),stat(S.sections.length,"قسم"),stat(debts,"دين مفتوح"),stat(S.money.fixed.length,"مصروف ثابت")),
+    h("h2",{},"تعديل الحساب"),
+    h("div",{class:"card"},h("div",{class:"fld"},h("label",{for:"accname"},"الاسم"),h("div",{class:"row"},nm,saveName)),
+      h("div",{class:"fld"},h("label",{for:"accpass"},"كلمة مرور جديدة (8 خانات أو أكثر)"),h("div",{class:"row"},pw,savePw))),
+    isAdmin?h("button",{class:"btn",type:"button",style:"width:100%;margin-top:18px",onclick:()=>{tab="admin";render();$("view").scrollTop=0;loadAdmin();}},"لوحة المدير: الحسابات المسجلة"):null,
+    h("button",{class:"btn alt",type:"button",style:"width:100%;margin-top:12px",onclick:()=>{if(sb)sb.auth.signOut();}},"تسجيل الخروج")];
+}
+async function loadAdmin(){
+  if(!isAdmin||admin.state==="loading")return;admin.state="loading";if(tab==="admin")render();
+  let r;try{r=await sb.rpc("zm_admin_members");}catch(e){r={error:e};}
+  if(r.error){admin.state="error";}else{admin.state="ok";admin.rows=Array.isArray(r.data)?r.data:[];}
+  if(tab==="admin")render();
+}
+function viewAdmin(){
+  if(!isAdmin)return [h("h2",{},"لوحة المدير"),h("p",{class:"none"},"هذي الصفحة لمدير الموقع فقط.")];
+  const rows=admin.rows||[],now=Date.now(),wk=rows.filter(r=>r.last_seen&&now-new Date(r.last_seen).getTime()<7*864e5).length;
+  const out=[h("div",{class:"gh"},h("h2",{},"الحسابات المسجلة"),h("button",{class:"ghost",type:"button",onclick:loadAdmin,disabled:admin.state==="loading"},"تحديث")),
+    h("p",{class:"sub"},"تظهر هنا معلومات التسجيل فقط. مهام المستخدمين وأقسامهم وبياناتهم المالية محمية وما يطّلع عليها أحد غير صاحبها، ولا حتى المدير.")];
+  if(!admin.rows&&admin.state!=="error"){out.push(h("p",{class:"none"},"نحمّل الحسابات…"));return out;}
+  if(admin.state==="error"){out.push(h("p",{class:"status err"},"ما قدرنا نجيب الحسابات. اضغط «تحديث» وجرّب مرة ثانية."));if(!admin.rows)return out;}
+  out.push(h("div",{class:"tiles"},stat(rows.length,"حساب"),stat(rows.filter(r=>r.confirmed).length,"إيميل مؤكّد"),stat(wk,"نشط هالأسبوع")),h("h2",{},"القائمة"));
+  out.push(rows.length?rows.map(r=>h("div",{class:"mrow"},h("span",{class:"avatar","aria-hidden":"true"},String(r.full_name||r.email||"؟").trim()[0]||"؟"),
+    h("div",{class:"tbody"},h("div",{class:"ttitle"},r.full_name||"بدون اسم",r.is_admin?h("span",{class:"pill p-doing",style:"margin-inline-start:8px"},"مدير"):null),
+      h("small",{},h("bdi",{},r.email||"")),h("small",{},"سجّل "+fmtD(r.joined_at)+" · آخر دخول "+fmtD(r.last_seen))),
+    h("span",{class:"pill "+(r.confirmed?"p-done":"p-new")},r.confirmed?"مؤكّد":"غير مؤكّد"))):h("p",{class:"none"},"ما فيه حسابات مسجلة للحين."));
+  return out;
 }
 async function ai(body){
   try{const r=await sb.functions.invoke("zimam-ai",{body});
@@ -661,8 +728,9 @@ function viewMoney(){
   return out;
 }
 function render(){
+  paintMe();
   const v=$("view");
-  put(v,tab==="today"?viewToday():tab==="board"?viewBoard():tab==="sections"?viewSections():viewMoney());
+  put(v,tab==="today"?viewToday():tab==="board"?viewBoard():tab==="sections"?viewSections():tab==="account"?viewAccount():tab==="admin"?viewAdmin():viewMoney());
   document.querySelectorAll("nav button[data-tab]").forEach(b=>{if(b.dataset.tab===tab)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
 }
 
@@ -916,9 +984,9 @@ async function distribute(){
 }
 
 /* ---------- wiring ---------- */
-document.querySelectorAll("nav button[data-tab]").forEach(b=>b.addEventListener("click",()=>{tab=b.dataset.tab;render();$("view").scrollTop=0;}));
+document.querySelectorAll("nav button[data-tab]").forEach(b=>b.addEventListener("click",()=>{tab=b.dataset.tab;render();$("view").scrollTop=0;if(tab==="admin")loadAdmin();}));
 $("fab").addEventListener("click",()=>openCompose());
-$("signout").addEventListener("click",()=>{if(sb)sb.auth.signOut();});
+$("me").addEventListener("click",()=>{tab="account";render();$("view").scrollTop=0;});
 $("backdrop").addEventListener("click",e=>{if(e.target===$("backdrop"))closeSheet();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&sheetMode)closeSheet();});
 (function(){const d=new Date();

@@ -14,3 +14,8 @@
 ## أسرار الدالة (Edge Function Secrets)
 - `OPENAI_API_KEY` مطلوب.
 - اختياري: `ZIMAM_LLM_MODEL`، `ZIMAM_STT_MODEL`، `ZIMAM_DAILY_LIMIT` (الافتراضي 80 طلب يومياً لكل مستخدم).
+
+## الحسابات والإدارة
+- `zm_members`: يسجّل كل من دخل زِمام وتاريخ آخر دخول.
+- `zm_admins`: مدراء الموقع. لإضافة مدير: `insert into public.zm_admins (user_id) values ('<id>');` من SQL Editor.
+- `zm_admin_members()`: يرجع معلومات التسجيل فقط (الاسم، الإيميل، التواريخ) ولا يقرأ `zm_state`، ويرفض أي حساب غير مدير.
