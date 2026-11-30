@@ -26,7 +26,23 @@ const SYSTEM =
   "- cat للمصروف (expense) فقط، واختره حرفياً من قائمة التصنيفات.\n" +
   "- day=tomorrow فقط إذا قال بكرة أو غداً.\n" +
   "- لا تخترع بنوداً أو مبالغ لم تُذكر.\n" +
-  '- إذا تكلم المستخدم عن مهمة موجودة في قائمة المهام المفتوحة (خلّصها، بدأ فيها، تعثرت بسبب شيء) فلا تنشئ مهمة جديدة، بل أرجع عنصراً بهذا الشكل: {"kind":"update","ref":رقم المهمة,"status":"done|doing|stalled","reason":"سبب التعثر" أو null,"next":"عنوان المهمة التالية أو الجزئية الباقية" أو null,"nextKind":"follow|rest" أو null}. nextKind=follow إذا يتبعها مهمة جديدة، و rest إذا بقي منها جزء. إذا لم تطابق أي مهمة بوضوح فأنشئ بنداً عادياً.';
+  '- إذا تكلم المستخدم عن مهمة موجودة في قائمة المهام المفتوحة (خلّصها، بدأ فيها، تعثرت بسبب شيء) فلا تنشئ مهمة جديدة، بل أرجع عنصراً بهذا الشكل: {"kind":"update","ref":رقم المهمة,"status":"done|doing|stalled","reason":"سبب التعثر" أو null,"next":"عنوان المهمة التالية أو الجزئية الباقية" أو null,"nextKind":"follow|rest" أو null}. nextKind=follow إذا يتبعها مهمة جديدة، و rest إذا بقي منها جزء. إذا لم تطابق أي مهمة بوضوح فأنشئ بنداً عادياً.\n' +
+  "- المستخدم قد يطلب أيضاً إدارة الموقع نفسه. هذه أوامر وليست بنوداً، وأرجع كل أمر كعنصر بأحد هذه الأشكال:\n" +
+  '{"kind":"add_section","name":"اسم القسم","icon":"briefcase|home|users|mosque|heart|pulse|book|wallet|building|car|cart|flag|star"} لإضافة قسم جديد، واختر أنسب أيقونة.\n' +
+  '{"kind":"rename_section","section":"مفتاح القسم","name":"الاسم الجديد"} لتغيير اسم قسم موجود.\n' +
+  '{"kind":"delete_section","section":"مفتاح القسم"} لحذف قسم.\n' +
+  '{"kind":"set_salary","amount":رقم} لتحديد الراتب الشهري (مثل: راتبي 12000).\n' +
+  '{"kind":"add_fixed","cat":"تصنيف من قائمة تصنيفات المصروفات الثابتة","amount":رقم,"name":"وصف قصير" أو null} لمصروف ثابت يتكرر كل شهر (إيجار، فاتورة، قسط، اشتراك).\n' +
+  '{"kind":"pay_fixed","ref":رقم المصروف الثابت} إذا قال إنه دفع مصروفاً ثابتاً موجوداً في القائمة هذا الشهر.\n' +
+  '{"kind":"delete_fixed","ref":رقم المصروف الثابت} لحذف مصروف ثابت.\n' +
+  '{"kind":"settle_debt","ref":رقم الدين} إذا قال إنه سدّد أو استلم ديناً موجوداً في قائمة الديون.\n' +
+  '{"kind":"delete_task","ref":رقم المهمة} لحذف مهمة.\n' +
+  '{"kind":"move_task","ref":رقم المهمة,"section":"مفتاح القسم"} لنقل مهمة إلى قسم آخر.\n' +
+  '{"kind":"postpone_task","ref":رقم المهمة,"day":"today|tomorrow"} لتأجيل مهمة لبكرة أو نقلها لليوم.\n' +
+  '{"kind":"goto","tab":"today|board|sections|money"} إذا طلب فتح صفحة: اليوم، اللوحة، الأقسام، المال.\n' +
+  "- إذا طلب مهمة في قسم غير موجود في قائمة الأقسام: أرجع add_section أولاً، ثم المهمة واجعل section فيها اسم القسم الجديد حرفياً.\n" +
+  "- الأرقام في ref تؤخذ من القوائم المرسلة فقط. إذا لم تجد العنصر المقصود بوضوح فلا ترجع أمراً له.\n" +
+  "- رسالة واحدة قد تحتوي بنوداً وأوامر معاً. أرجعها كلها بترتيب ذكرها.";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -90,9 +106,17 @@ Deno.serve(async (req: Request) => {
     const open = (Array.isArray(body.open) ? body.open : []).slice(0, 40)
       .map((t: Record<string, unknown>, i: number) => (i + 1) + ": " + clean(t?.title, 140) + " [" + clean(t?.status, 20) + "]").join("\n");
     const cats = (Array.isArray(body.cats) ? body.cats : []).slice(0, 20).map((c: unknown) => clean(c, 40)).join("، ");
+    const fixedCats = (Array.isArray(body.fixedCats) ? body.fixedCats : []).slice(0, 20).map((c: unknown) => clean(c, 40)).join("، ");
+    const fixed = (Array.isArray(body.fixed) ? body.fixed : []).slice(0, 30)
+      .map((f: Record<string, unknown>, i: number) => (i + 1) + ": " + clean(f?.title, 60) + " (" + clean(f?.amount, 12) + ")").join("\n");
+    const debts = (Array.isArray(body.debts) ? body.debts : []).slice(0, 30)
+      .map((d: Record<string, unknown>, i: number) => (i + 1) + ": " + clean(d?.title, 80) + " - " + clean(d?.person, 40) + " (" + clean(d?.amount, 12) + ") " + (d?.dir === "owed" ? "لي" : "عليّ")).join("\n");
     const userMsg =
       "قائمة الأقسام (المفتاح = الاسم): " + sections + "\n" +
       "قائمة تصنيفات المصروف: " + cats + "\n" +
+      "قائمة تصنيفات المصروفات الثابتة: " + fixedCats + "\n" +
+      "قائمة المصروفات الثابتة (رقم: الاسم (المبلغ)):\n" + (fixed || "(لا توجد)") + "\n" +
+      "قائمة الديون غير المسددة (رقم: العنوان - الشخص (المبلغ) الاتجاه):\n" + (debts || "(لا توجد)") + "\n" +
       "قائمة المهام المفتوحة (رقم: عنوان [الحالة]):\n" + (open || "(لا توجد)") + "\n\n<<<\n" + text + "\n>>>";
     const models = [Deno.env.get("ZIMAM_LLM_MODEL") ?? "gpt-6-luna", "gpt-5-mini", "gpt-4o-mini"];
     let last: Response | null = null;
@@ -111,7 +135,7 @@ Deno.serve(async (req: Request) => {
         let parsed: unknown = null;
         try { parsed = JSON.parse(out.choices?.[0]?.message?.content ?? ""); } catch { /* fall through */ }
         const items = Array.isArray((parsed as { items?: unknown })?.items) ? (parsed as { items: unknown[] }).items : [];
-        return json({ items: items.slice(0, 20) });
+        return json({ items: items.slice(0, 30) });
       }
       last = r;
       if (r.status === 401 || r.status === 429) break; // key or credit problem: another model will not help

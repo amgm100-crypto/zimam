@@ -713,7 +713,7 @@ function renderSheet(){
     const mic=micOk?h("button",{class:"mic",id:"mic",type:"button",onclick:micClick}):null;
     if(mic)mic.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg>';
     put(sh,sheetHead("وش عندك؟"),
-      h("p",{class:"sub"},micOk?"اضغط المايك وتكلم ثم اضغطه مرة ثانية، أو اكتب. قل الجديد، أو حدّث مهامك مثل: خلصت التقرير، أو تعثر العقد بسبب كذا."
+      h("p",{class:"sub"},micOk?"اضغط المايك وتكلم ثم اضغطه مرة ثانية، أو اكتب. قل أي شي: مهام ومصروفات، «أضف قسم الجمعية»، «راتبي 12000»، «أضف إيجار ثابت 2500»، «خلصت التقرير»، «أجّل الزيارة لبكرة»."
         :"اكتب الجديد، أو حدّث مهامك مثل: خلصت التقرير، أو تعثر العقد بسبب كذا. للصوت هنا: اضغط مايك الكيبورد وتكلم."),
       ta,h("div",{class:"live",id:"live","aria-live":"polite"}),
       h("div",{class:"row"},mic,h("button",{class:"btn",id:"go",type:"button",onclick:distribute},"وزّعها على الأقسام")),
@@ -722,9 +722,9 @@ function renderSheet(){
     paintMic();
   }else if(sheetMode==="review"){
     put(sh,sheetHead(fromParse?"راجع البنود":"بند جديد"),
-      fromParse?h("p",{class:"sub"},"طلع من كلامك "+drafts.length+" بنود. عدّل اللي تبي ثم اعتمد."):null,
+      fromParse?h("p",{class:"sub"},"فهمت من كلامك "+drafts.length+" بنود وأوامر. راجعها واستبعد اللي ما تبيه، ثم اعتمد."):null,
       drafts.map((d,i)=>draftCard(d,i)),
-      h("div",{class:"row"},h("button",{class:"btn",type:"button",onclick:confirmDrafts},fromParse?"اعتمد البنود":"أضف البند"),
+      h("div",{class:"row"},h("button",{class:"btn",type:"button",onclick:confirmDrafts},fromParse?"اعتمد ونفّذ":"أضف البند"),
         h("button",{class:"btn alt",type:"button",onclick:()=>{sheetMode="compose";renderSheet();}},"رجوع")),
       h("div",{class:"status err",id:"rstatus",role:"status"}));
   }else if(sheetMode==="task"&&cur){
@@ -785,6 +785,10 @@ function blank(){return {kind:"task",title:"",section:enabled()[0].k,period:nowP
 function field(label,id,ctrl){return h("div",{},h("label",{for:id},label),ctrl);}
 function draftCard(d,i){
   const p="d"+i+"-";
+  if(d.act)return h("div",{class:"draft"},h("div",{class:"top"},
+    h("div",{class:"tbody"},h("span",{class:"why"},"أمر"),h("span",{class:"ttitle"},d.title)),
+    h("button",{class:"x",type:"button","aria-label":"استبعد هذا الأمر",onclick:()=>{drafts.splice(i,1);if(drafts.length)renderSheet();else{sheetMode="compose";renderSheet();}}},"×")));
+  const secOpts=S.sections.concat(drafts.filter(x=>x.kind==="add_section").map(x=>({k:"@new:"+x.name,n:x.name+" (قسم جديد)"})));
   if(d.kind==="update"){
     const g=h("div",{class:"grid"},field("الحالة الجديدة",p+"st",sel(p+"st",STATUS.filter(x=>x.k!=="late"),d.status,v=>{d.status=v;renderSheet();})));
     const txt=(id,key,label)=>{const n=h("input",{type:"text",id});n.value=d[key]||"";n.addEventListener("input",()=>{d[key]=n.value;});return field(label,id,n);};
@@ -802,7 +806,7 @@ function draftCard(d,i){
   const grid=h("div",{class:"grid"},
     field("النوع",p+"kind",sel(p+"kind",KINDS,d.kind,v=>{d.kind=v;renderSheet();})));
   if(d.kind==="task"){
-    grid.append(field("القسم",p+"sec",sel(p+"sec",S.sections,d.section,v=>{d.section=v;})),
+    grid.append(field("القسم",p+"sec",sel(p+"sec",secOpts,d.section,v=>{d.section=v;})),
       field("اليوم",p+"day",sel(p+"day",[{k:"today",n:"اليوم"},{k:"tomorrow",n:"بكرة"}],d.day,v=>{d.day=v;})),
       field("الوقت",p+"per",sel(p+"per",PERIODS.concat([{k:"",n:"أي وقت"}]),d.period||"",v=>{d.period=v||null;})));
   }else{
@@ -820,35 +824,79 @@ function draftCard(d,i){
 function confirmDrafts(){
   const good=drafts.filter(d=>d.title.trim());
   if(!good.length){$("rstatus").textContent="اكتب عنوان البند أول.";return;}
-  const bad=good.find(d=>d.kind!=="task"&&d.kind!=="update"&&!(Number(d.amount)>0));
+  const bad=good.find(d=>!d.act&&d.kind!=="task"&&d.kind!=="update"&&!(Number(d.amount)>0));
   if(bad){$("rstatus").textContent="حط مبلغ لـ«"+bad.title+"».";return;}
+  const newKeys={};gotoTab=null;actNote="";
+  for(const d of good){if(d.kind==="add_section"&&!S.sections.some(x=>x.n===d.name)){const k="s"+uid();S.sections.push({k:k,n:d.name,ic:d.icon,c:S.sections.length%10});newKeys[d.name]=k;}}
   for(const d of good){
+    if(d.act){applyAction(d);continue;}
     if(d.kind==="update"){const it=d.target;if(S.items.indexOf(it)<0)continue;
       setStatus(it,d.status);if(d.status==="stalled")it.reason=(d.reason||"").trim().slice(0,200);
       if(d.status==="done"&&(d.next||"").trim())addLinked(it,d.nextKind,d.next.trim().slice(0,140));continue;}
-    const task=d.kind==="task",sec=task?d.section:"money";
+    const task=d.kind==="task";let sec=task?d.section:"money";
+    if(String(sec).indexOf("@new:")===0){const n=sec.slice(5);sec=newKeys[n]||(S.sections.find(x=>x.n===n)||S.sections[0]).k;}
     S.items.push({id:uid(),kind:d.kind,title:d.title.trim().slice(0,140),section:sec,period:task?(d.period||null):null,
       date:d.day==="tomorrow"?tomorrow():today(),status:"new",reason:"",done:false,doneAt:null,amount:d.amount==null?null:Number(d.amount),
       person:(d.person||"").trim().slice(0,60),dir:d.kind==="debt"?(d.dir||"owe"):null,cat:d.kind==="expense"?(d.cat||"أخرى"):null,spent:0,settled:false,at:Date.now()});
   }
-  const n=good.length,money=good.some(d=>d.kind!=="task"&&d.kind!=="update"),tasks=good.some(d=>d.kind==="task"||d.kind==="update");
+  const n=good.length,acts=good.filter(d=>d.act).map(d=>d.kind),money=good.some(d=>!d.act&&d.kind!=="task"&&d.kind!=="update"),tasks=good.some(d=>d.kind==="task"||d.kind==="update");
   if(fromParse)composeText="";
-  closeSheet();if(money&&!tasks)tab="money";else if(tasks)tab="today";
-  change();toast(n===1?"تم اعتماد البند":"تم اعتماد "+n+" بنود");
+  closeSheet();
+  if(gotoTab)tab=gotoTab;else if(tasks)tab="today";else if(money)tab="money";
+  else if(acts.some(k=>k.indexOf("section")>=0))tab="sections";
+  else if(acts.some(k=>k==="set_salary"||k.indexOf("fixed")>=0||k==="settle_debt"))tab="money";
+  change();toast(actNote||(n===1?"تم التنفيذ":"تم تنفيذ "+n+" بنود"));
 }
-function normalize(out,open){
+function normAction(o,open,fx,db){
+  const k=o.kind,sec=x=>S.sections.find(y=>y.k===x),num=x=>{const a=Number(x);return isFinite(a)&&a>0?a:null;},nm=x=>String(x||"").replace(/\s+/g," ").trim().slice(0,40);
+  if(k==="add_section"){const n=nm(o.name);return n&&!S.sections.some(y=>y.n===n)?{kind:k,act:true,title:"إضافة قسم «"+n+"»",name:n,icon:ICONS[o.icon]?o.icon:"star"}:null;}
+  if(k==="rename_section"){const x=sec(o.section),n=nm(o.name);return x&&n?{kind:k,act:true,title:"تغيير اسم قسم «"+x.n+"» إلى «"+n+"»",target:x,name:n}:null;}
+  if(k==="delete_section"){const x=sec(o.section);return x&&x.k!=="money"?{kind:k,act:true,title:"حذف قسم «"+x.n+"»",target:x}:null;}
+  if(k==="set_salary"){const a=num(o.amount);return a?{kind:k,act:true,title:"الراتب الشهري: "+sar(a),amount:a}:null;}
+  if(k==="add_fixed"){const a=num(o.amount),c=FIXED_CATS.indexOf(o.cat)>=0?o.cat:"أخرى";return a?{kind:k,act:true,title:"مصروف ثابت: "+(nm(o.name)||c)+" "+sar(a),cat:c,name:nm(o.name),amount:a}:null;}
+  if(k==="pay_fixed"||k==="delete_fixed"){const f=fx[Number(o.ref)-1];if(!f)return null;const n=f.name||f.cat;
+    return {kind:k,act:true,title:k==="pay_fixed"?"تعليم «"+n+"» مدفوع هذا الشهر":"حذف المصروف الثابت «"+n+"»",target:f};}
+  if(k==="settle_debt"){const d=db[Number(o.ref)-1];return d?{kind:k,act:true,title:"سداد دين «"+d.title+"»"+(d.person?" ("+d.person+")":""),target:d}:null;}
+  if(k==="delete_task"||k==="move_task"||k==="postpone_task"){const t=open[Number(o.ref)-1];if(!t)return null;
+    if(k==="delete_task")return {kind:k,act:true,title:"حذف مهمة «"+t.title+"»",target:t};
+    if(k==="move_task"){const x=sec(o.section);return x?{kind:k,act:true,title:"نقل «"+t.title+"» إلى قسم «"+x.n+"»",target:t,section:x.k}:null;}
+    const tm=o.day==="tomorrow";return {kind:k,act:true,title:tm?"تأجيل «"+t.title+"» لبكرة":"نقل «"+t.title+"» لليوم",target:t,day:tm?"tomorrow":"today"};}
+  if(k==="goto"){const T={today:"اليوم",board:"اللوحة",sections:"الأقسام",money:"المال"};return T[o.tab]?{kind:k,act:true,title:"فتح صفحة «"+T[o.tab]+"»",tab:o.tab}:null;}
+  return undefined;
+}
+let gotoTab=null,actNote="";
+function applyAction(d){const ym=today().slice(0,7),M=S.money,k=d.kind;
+  if(k==="rename_section")d.target.n=d.name;
+  else if(k==="delete_section"){const i=S.sections.indexOf(d.target);if(i<0)return;
+    if(S.items.some(x=>x.kind==="task"&&x.section===d.target.k)){actNote="قسم «"+d.target.n+"» فيه مهام، فما انحذف. انقلها أو احذفها أول.";return;}
+    S.sections.splice(i,1);if(openSec===d.target.k)openSec=null;}
+  else if(k==="set_salary")M.salary=d.amount;
+  else if(k==="add_fixed")M.fixed.push({id:uid(),cat:d.cat,name:d.name,amount:d.amount,paid:{}});
+  else if(k==="pay_fixed"){d.target.paid=d.target.paid||{};d.target.paid[ym]=true;}
+  else if(k==="delete_fixed"){const i=M.fixed.indexOf(d.target);if(i>=0)M.fixed.splice(i,1);}
+  else if(k==="settle_debt")d.target.settled=true;
+  else if(k==="delete_task"){const i=S.items.indexOf(d.target);if(i>=0)S.items.splice(i,1);}
+  else if(k==="move_task")d.target.section=d.section;
+  else if(k==="postpone_task")d.target.date=d.day==="tomorrow"?tomorrow():today();
+  else if(k==="goto")gotoTab=d.tab;
+}
+function normalize(out,open,fx,db){
   const arr=Array.isArray(out)?out:(out&&Array.isArray(out.items)?out.items:[]);
   const kinds=KINDS.map(k=>k.k),secs=S.sections.map(s=>s.k),pers=PERIODS.map(p=>p.k);
-  return arr.slice(0,20).map(o=>{o=o&&typeof o==="object"?o:{};
+  const list=arr.slice(0,30).map(o=>{o=o&&typeof o==="object"?o:{};
+    const act=normAction(o,open||[],fx||[],db||[]);if(act!==undefined)return act;
     if(o.kind==="update"){const it=open&&open[Number(o.ref)-1];if(!it)return null;
       return {kind:"update",target:it,title:it.title,status:["new","doing","stalled","done"].indexOf(o.status)>=0?o.status:"done",
         reason:o.reason?String(o.reason).slice(0,200):"",next:o.next?String(o.next).slice(0,140):"",nextKind:o.nextKind==="rest"?"rest":"follow"};}
     const a=Number(o.amount);
     return {kind:kinds.indexOf(o.kind)>=0?o.kind:"task",title:String(o.title||"").slice(0,140),
-      section:secs.indexOf(o.section)>=0?o.section:secs[0],period:pers.indexOf(o.period)>=0?o.period:null,
+      section:secs.indexOf(o.section)>=0?o.section:"@new:"+String(o.section||"").replace(/\s+/g," ").trim().slice(0,40),period:pers.indexOf(o.period)>=0?o.period:null,
       day:o.day==="tomorrow"?"tomorrow":"today",amount:isFinite(a)&&a>0?a:null,
       person:o.person?String(o.person).slice(0,60):"",dir:o.dir==="owed"?"owed":"owe",cat:EXP_CATS.indexOf(o.cat)>=0?o.cat:"أخرى"};
   }).filter(d=>d&&d.title);
+  const fresh=list.filter(d=>d.kind==="add_section").map(d=>d.name);
+  list.forEach(d=>{if(!d.act&&d.kind!=="update"&&String(d.section).indexOf("@new:")===0&&fresh.indexOf(d.section.slice(5))<0)d.section=secs[0];});
+  return list;
 }
 async function distribute(){
   if(busy||listening)return;
@@ -856,10 +904,12 @@ async function distribute(){
   if(!text){sEl.className="status err";sEl.textContent="اكتب أو قل اللي عندك أول.";return;}
   busy=true;go.disabled=true;sEl.className="status";sEl.textContent="يوزّع كلامك على الأقسام…";
   const open=S.items.filter(i=>i.kind==="task"&&st(i)!=="done").slice(0,40);
+  const fx=S.money.fixed.slice(0,30),db=S.items.filter(i=>i.kind==="debt"&&!i.settled).slice(0,30);
   const r=await ai({action:"parse",text:text.slice(0,4000),sections:S.sections.map(x=>({k:x.k,n:x.n})),
-    open:open.map(i=>({title:i.title,status:stName(cat(i))})),cats:EXP_CATS});
+    open:open.map(i=>({title:i.title,status:stName(cat(i))})),cats:EXP_CATS,fixedCats:FIXED_CATS,
+    fixed:fx.map(f=>({title:f.name||f.cat,amount:f.amount})),debts:db.map(d=>({title:d.title,person:d.person,amount:d.amount,dir:d.dir}))});
   busy=false;const g=$("go");if(g)g.disabled=false;const s2=$("cstatus");
-  if(r.ok){const ds=normalize(r.data,open);
+  if(r.ok){const ds=normalize(r.data,open,fx,db);
     if(ds.length){drafts=ds;fromParse=true;sheetMode="review";renderSheet();return;}
     if(s2){s2.className="status err";s2.textContent="ما طلع من الكلام بنود واضحة. وضّح أكثر أو أضف يدوياً.";}
   }else if(s2){s2.className="status err";s2.textContent=aiMsg(r.error);}
