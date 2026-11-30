@@ -26,6 +26,7 @@ const SYSTEM =
   "- cat للمصروف (expense) فقط، واختره حرفياً من قائمة التصنيفات.\n" +
   "- day=tomorrow فقط إذا قال بكرة أو غداً.\n" +
   "- لا تخترع بنوداً أو مبالغ لم تُذكر.\n" +
+  "- النص قد يكون فيه أخطاء تفريغ صوتي. إذا وردت كلمة قريبة النطق من اسم قسم أو مهمة أو شخص في القوائم فاعتبرها المقصودة، واكتب العناوين بإملاء صحيح.\n" +
   '- إذا تكلم المستخدم عن مهمة موجودة في قائمة المهام المفتوحة (خلّصها، بدأ فيها، تعثرت بسبب شيء) فلا تنشئ مهمة جديدة، بل أرجع عنصراً بهذا الشكل: {"kind":"update","ref":رقم المهمة,"status":"done|doing|stalled","reason":"سبب التعثر" أو null,"next":"عنوان المهمة التالية أو الجزئية الباقية" أو null,"nextKind":"follow|rest" أو null}. nextKind=follow إذا يتبعها مهمة جديدة، و rest إذا بقي منها جزء. إذا لم تطابق أي مهمة بوضوح فأنشئ بنداً عادياً.\n' +
   "- المستخدم قد يطلب أيضاً إدارة الموقع نفسه. هذه أوامر وليست بنوداً، وأرجع كل أمر كعنصر بأحد هذه الأشكال:\n" +
   '{"kind":"add_section","name":"اسم القسم","icon":"briefcase|home|users|mosque|heart|pulse|book|wallet|building|car|cart|flag|star"} لإضافة قسم جديد، واختر أنسب أيقونة.\n' +
@@ -86,16 +87,26 @@ Deno.serve(async (req: Request) => {
     try { bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch { return json({ error: "bad_request" }, 400); }
     const mime = clean(body.mime, 60) || "audio/webm";
     const ext = mime.includes("mp4") ? "mp4" : mime.includes("ogg") ? "ogg" : mime.includes("wav") ? "wav" : "webm";
-    const fd = new FormData();
-    fd.append("file", new File([bin], "voice." + ext, { type: mime.split(";")[0] }));
-    fd.append("model", Deno.env.get("ZIMAM_STT_MODEL") ?? "whisper-1");
-    fd.append("language", "ar");
-    const r = await fetch("https://api.openai.com/v1/audio/transcriptions", {
-      method: "POST", headers: { Authorization: "Bearer " + key }, body: fd,
-    });
-    if (!r.ok) return await fail(r);
-    const out = await r.json();
-    return json({ text: clean(out.text, 4000) });
+    const hints = clean(body.hints, 600);
+    const sttModels = [Deno.env.get("ZIMAM_STT_MODEL") ?? "gpt-4o-transcribe", "whisper-1"];
+    let lastT: Response | null = null;
+    for (const model of sttModels) {
+      const fd = new FormData();
+      fd.append("file", new File([bin], "voice." + ext, { type: mime.split(";")[0] }));
+      fd.append("model", model);
+      fd.append("language", "ar");
+      fd.append("prompt", "تسجيل باللهجة السعودية عن مهام ومصروفات وأقسام وديون ورواتب. كلمات قد ترد: " + hints);
+      const r = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+        method: "POST", headers: { Authorization: "Bearer " + key }, body: fd,
+      });
+      if (r.ok) {
+        const out = await r.json();
+        return json({ text: clean(out.text, 4000) });
+      }
+      lastT = r;
+      if (r.status === 401 || r.status === 429) break;
+    }
+    return await fail(lastT!);
   }
 
   if (body.action === "parse") {

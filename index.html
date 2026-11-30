@@ -698,7 +698,7 @@ async function transcribe(blob){
   const s=$("cstatus"),go=$("go");busy=true;if(go)go.disabled=true;if(s){s.className="status";s.textContent="يحوّل صوتك لنص…";}
   let r;
   try{const b64=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(",")[1]);fr.onerror=rej;fr.readAsDataURL(blob);});
-    r=await ai({action:"transcribe",audio:b64,mime:blob.type});}catch(e){r={ok:false,error:"fail"};}
+    r=await ai({action:"transcribe",audio:b64,mime:blob.type,hints:S.sections.map(x=>x.n).concat(S.items.filter(i=>i.kind==="task"&&st(i)!=="done").slice(0,25).map(i=>i.title),S.items.filter(i=>i.person).slice(0,15).map(i=>i.person)).join("، ").slice(0,600)});}catch(e){r={ok:false,error:"fail"};}
   busy=false;const g=$("go");if(g)g.disabled=false;const s2=$("cstatus"),ta=$("say");
   if(r.ok&&r.data&&r.data.text){composeText=(composeText?composeText.trim()+" ":"")+r.data.text;if(ta)ta.value=composeText;if(s2)s2.textContent="";}
   else if(s2){s2.className="status err";s2.textContent=r.ok?"ما سمعنا كلام واضح. جرّب مرة ثانية.":aiMsg(r.error);}
