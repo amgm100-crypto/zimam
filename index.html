@@ -676,9 +676,9 @@ function notifyCard(){const n=ntf(),sup=pushSupported(),iosNeed=isIOS()&&!isStan
     h("div",{class:"grid2",style:"margin-bottom:14px"},
       opt("n-task","تذكير قبل المهمة",[{k:"0",n:"بدون"},{k:"5",n:"قبل 5 دقائق"},{k:"10",n:"قبل 10 دقائق"},{k:"15",n:"قبل ربع ساعة"},{k:"30",n:"قبل نص ساعة"},{k:"60",n:"قبل ساعة"}],String(n.task),v=>{n.task=Number(v);}),
       opt("n-morning","ملخص مهام اليوم",[{k:"",n:"بدون"},{k:"06:00",n:"6 الصبح"},{k:"07:00",n:"7 الصبح"},{k:"08:00",n:"8 الصبح"},{k:"09:00",n:"9 الصبح"},{k:"10:00",n:"10 الصبح"}],n.morning,v=>{n.morning=v;}),
-      opt("n-adhan","تنبيه الأذان",[{k:"off",n:"بدون"},{k:"at",n:"عند الأذان"},{k:"5",n:"قبل الأذان بـ5 دقائق"},{k:"10",n:"قبل الأذان بـ10 دقائق"},{k:"15",n:"قبل الأذان بربع ساعة"}],n.adhan,v=>{n.adhan=v;}),
+      opt("n-adhan","تنبيه الأذان",[{k:"off",n:"بدون"},{k:"at",n:"عند الأذان"},{k:"5",n:"قبله بـ5 دقائق"},{k:"10",n:"قبله بـ10 دقائق"},{k:"15",n:"قبله بربع ساعة"}],n.adhan,v=>{n.adhan=v;}),
       opt("n-salary","تنبيه يوم الراتب",[{k:"1",n:"شغّال"},{k:"0",n:"بدون"}],n.salary?"1":"0",v=>{n.salary=v==="1";}),
-      opt("n-fixed","تذكير المصروفات الثابتة",[{k:"0",n:"بدون"}].concat([20,22,24,25,26,27,28].map(d=>({k:String(d),n:"من يوم "+d+" إذا ما انسددت"}))),String(n.fixedDay),v=>{n.fixedDay=Number(v);})),
+      opt("n-fixed","تذكير بالمصروفات الثابتة اللي ما انسددت",[{k:"0",n:"بدون"}].concat([20,22,24,25,26,27,28].map(d=>({k:String(d),n:"من يوم "+d}))),String(n.fixedDay),v=>{n.fixedDay=Number(v);})),
     h("p",{class:"sub",style:"margin:0 0 12px"},"التنبيهات توصلك حتى لو زِمام مقفل. ويوم الراتب تحدده لكل مصدر دخل من صفحة المال."));}
 function viewAccount(){
   if(pushOn===null&&pushSupported())checkPush();
