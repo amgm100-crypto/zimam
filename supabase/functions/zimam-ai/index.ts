@@ -94,7 +94,7 @@ Deno.serve(async (req: Request) => {
       "قائمة الأقسام (المفتاح = الاسم): " + sections + "\n" +
       "قائمة تصنيفات المصروف: " + cats + "\n" +
       "قائمة المهام المفتوحة (رقم: عنوان [الحالة]):\n" + (open || "(لا توجد)") + "\n\n<<<\n" + text + "\n>>>";
-    const models = [Deno.env.get("ZIMAM_LLM_MODEL") ?? "gpt-5-mini", "gpt-4o-mini"];
+    const models = [Deno.env.get("ZIMAM_LLM_MODEL") ?? "gpt-6-luna", "gpt-5-mini", "gpt-4o-mini"];
     let last: Response | null = null;
     for (const model of models) {
       const r = await fetch("https://api.openai.com/v1/chat/completions", {
