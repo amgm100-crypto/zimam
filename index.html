@@ -322,6 +322,12 @@ nav button[hidden]{display:none!important}
 .days button[aria-pressed="true"]{border-color:var(--primary);background:color-mix(in srgb,var(--primary) 14%,transparent);color:var(--primary);font-weight:600}
 .repchip{display:inline-flex;align-items:center;gap:4px}
 .repchip svg{width:13px;height:13px}
+.prayer{display:flex;align-items:center;gap:10px;margin-top:8px;padding:9px 12px;border-radius:14px;background:color-mix(in srgb,var(--accent) 14%,var(--surface));border:1px solid color-mix(in srgb,var(--accent) 45%,transparent)}
+.prayer .pico{flex:none;width:34px;height:34px;padding:7px;border-radius:10px;background:var(--accent);color:#1d1503;display:grid;place-items:center}
+.prayer .pico svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.prayer .ttitle{font-weight:600}
+.prayer.live{box-shadow:0 0 0 2px var(--accent)}
+.nextp{margin-top:10px;padding:8px 12px;border-radius:12px;background:var(--surface);border:1px solid var(--line);font-size:14px;text-align:center;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -403,14 +409,46 @@ function spawnNext(it){if(it.repNext&&S.items.some(x=>x.id===it.repNext))return;
 function unspawn(it){const n=S.items.find(x=>x.id===it.repNext);if(n&&st(n)==="new"&&!n.reason)S.items.splice(S.items.indexOf(n),1);it.repNext=null;}
 const validTime=x=>/^([01]\d|2[0-3]):[0-5]\d$/.test(String(x||""));
 const fmtT=x=>{if(!validTime(x))return "";let a=x.split(":").map(Number);const sf=a[0]<12?"ص":"م";return (a[0]%12||12)+":"+String(a[1]).padStart(2,"0")+" "+sf;};
-const perOfTime=x=>{const a=x.split(":").map(Number),v=a[0]+a[1]/60;if(v<4)return "isha";if(v<11.5)return "fajr";if(v<15)return "dhuhr";if(v<17.5)return "asr";if(v<19)return "maghrib";return "isha";};
-const perOf=it=>validTime(it.time)?perOfTime(it.time):it.period;
+const perOfTime=(x,date)=>periodAt(x,date||today());
+const perOf=it=>validTime(it.time)?perOfTime(it.time,it.date):it.period;
 const nowHM=()=>{const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");};
 const covers=(x,t)=>x.start<x.end?(t>=x.start&&t<x.end):(t>=x.start||t<x.end);
 const fmtDay=x=>{try{return new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn",{weekday:"long",day:"numeric",month:"long"}).format(pd(x));}catch(e){return x;}};
 const relDay=x=>!isISO(x)?"":x===today()?"اليوم":x===tomorrow()?"بكرة":x===addDays(today(),-1)?"أمس":fmtDay(x);
 function daysText(ds){const a=ds.slice().sort();if(a.length===7)return "كل يوم";if(a.join()==="0,1,2,3,4")return "من الأحد إلى الخميس";return a.map(i=>DAYS[i]).join("، ");}
 const shiftsOn=x=>{const wd=pd(x).getDay();return (S.shifts||[]).filter(z=>z.days.indexOf(wd)>=0&&S.sections.some(y=>y.k===z.section)).sort((a,b)=>a.start.localeCompare(b.start));};
+const CITIES=[["unaizah","عنيزة",26.0843,43.9935],["riyadh","الرياض",24.7136,46.6753],["buraydah","بريدة",26.326,43.975],["rass","الرس",25.8694,43.4973],
+  ["makkah","مكة المكرمة",21.3891,39.8579],["madinah","المدينة المنورة",24.4672,39.6111],["jeddah","جدة",21.4858,39.1925],["taif","الطائف",21.2703,40.4158],
+  ["dammam","الدمام",26.4207,50.0888],["khobar","الخبر",26.2172,50.1971],["jubail","الجبيل",27.0174,49.6225],["ahsa","الأحساء",25.38,49.588],
+  ["hail","حائل",27.5114,41.7208],["tabuk","تبوك",28.3835,36.5662],["abha","أبها",18.2164,42.5053],["khamis","خميس مشيط",18.3,42.7333],
+  ["jazan","جازان",16.8892,42.5511],["najran","نجران",17.4917,44.1322],["baha","الباحة",20.0129,41.4677],["sakaka","سكاكا",29.9697,40.2064],
+  ["arar","عرعر",30.9753,41.0381],["yanbu","ينبع",24.089,38.0618],["kharj","الخرج",24.15,47.3],["majmaah","المجمعة",25.9047,45.345],
+  ["hafar","حفر الباطن",28.4342,45.9636],["qurayyat","القريات",31.3317,37.3428]].map(c=>({k:c[0],n:c[1],lat:c[2],lng:c[3]}));
+const PRAYERS=[["fajr","الفجر"],["dhuhr","الظهر"],["asr","العصر"],["maghrib","المغرب"],["isha","العشاء"]];
+const setg=()=>S.settings||(S.settings={city:"",prayMin:30});
+function loc(){const g=setg();if(g.city==="gps"&&isFinite(g.lat)&&isFinite(g.lng))return {lat:g.lat,lng:g.lng,tz:isFinite(g.tz)?g.tz:3,n:"موقعك"};
+  const c=CITIES.find(x=>x.k===g.city)||CITIES.find(x=>x.k==="riyadh");return {lat:c.lat,lng:c.lng,tz:3,n:c.n};}
+const isRamadan=x=>{try{return new Intl.DateTimeFormat("en-u-ca-islamic-umalqura",{month:"numeric"}).format(pd(x)).replace(/\D/g,"")==="9";}catch(e){return false;}};
+const ptCache={};
+function prayerTimes(x){const L=loc(),key=x+"|"+L.lat+"|"+L.lng+"|"+L.tz;if(ptCache[key])return ptCache[key];
+  const R=Math.PI/180,dsin=v=>Math.sin(v*R),dcos=v=>Math.cos(v*R),dtan=v=>Math.tan(v*R),dasin=v=>Math.asin(v)/R,dacos=v=>Math.acos(Math.max(-1,Math.min(1,v)))/R,datan2=(a,b)=>Math.atan2(a,b)/R,dacot=v=>Math.atan(1/v)/R;
+  const fA=a=>{a-=360*Math.floor(a/360);return a<0?a+360:a;},fH=a=>{a-=24*Math.floor(a/24);return a<0?a+24:a;};
+  const a=x.split("-").map(Number);let y=a[0],m=a[1];if(m<=2){y-=1;m+=12;}const A=Math.floor(y/100),B=2-A+Math.floor(A/4);
+  const jd=Math.floor(365.25*(y+4716))+Math.floor(30.6001*(m+1))+a[2]+B-1524.5-L.lng/(15*24);
+  const sun=t=>{const D=jd+t-2451545,g=fA(357.529+0.98560028*D),q=fA(280.459+0.98564736*D),l=fA(q+1.915*dsin(g)+0.02*dsin(2*g)),e=23.439-0.00000036*D;
+    return {decl:dasin(dsin(e)*dsin(l)),eqt:q/15-fH(datan2(dcos(e)*dsin(l),dcos(l))/15)};};
+  const mid=t=>fH(12-sun(t).eqt);
+  const ang=(an,t,ccw)=>{const dc=sun(t).decl,T=dacos((-dsin(an)-dsin(dc)*dsin(L.lat))/(dcos(dc)*dcos(L.lat)))/15;return mid(t)+(ccw?-T:T);};
+  const adj=L.tz-L.lng/15,dc=sun(13/24).decl;
+  const hh={fajr:ang(18.5,5/24,true)+adj,sunrise:ang(0.833,6/24,true)+adj,dhuhr:mid(12/24)+adj,asr:ang(-dacot(1+dtan(Math.abs(L.lat-dc))),13/24)+adj,maghrib:ang(0.833,18/24)+adj};
+  hh.isha=hh.maghrib+(isRamadan(x)?2:1.5);
+  const out={};for(const k in hh){const mm=Math.round(fH(hh[k])*60);out[k]=String(Math.floor(mm/60)%24).padStart(2,"0")+":"+String(mm%60).padStart(2,"0");}
+  return ptCache[key]=out;}
+function periodAt(t,x){const p=prayerTimes(x);if(t<p.fajr)return "isha";if(t<p.dhuhr)return "fajr";if(t<p.asr)return "dhuhr";if(t<p.maghrib)return "asr";if(t<p.isha)return "maghrib";return "isha";}
+const addMin=(t,n)=>{const a=t.split(":").map(Number),v=(a[0]*60+a[1]+n+1440)%1440;return String(Math.floor(v/60)).padStart(2,"0")+":"+String(v%60).padStart(2,"0");};
+const minsTo=(from,to)=>{const a=from.split(":").map(Number),b=to.split(":").map(Number);return b[0]*60+b[1]-a[0]*60-a[1];};
+function prayerWindows(x){const p=prayerTimes(x),fri=pd(x).getDay()===5,dur=Number(setg().prayMin)||30;
+  return PRAYERS.map(([k,n])=>{const jum=fri&&k==="dhuhr",d=jum?Math.max(60,dur):dur;return {k:k,n:jum?"الجمعة":n,start:p[k],end:addMin(p[k],d)};});}
 let viewDate=null,pendingKeys={},shiftDraft={days:[0,1,2,3,4],start:"08:00",end:"14:00"};
 const pbar=(pct,label)=>h("span",{class:"pbar",role:"img","aria-label":label+" "+pct+"%"},h("span",{style:"width:"+pct+"%"}));
 const EXAMPLE="اليوم عندي زيارة للوالد بعد العصر، ومهمة بالشغل لازم أسلمها الظهر، وأدفع دين خالد 500 ريال، وصرفت 80 ريال بنزين";
@@ -455,13 +493,12 @@ function ensureSections(){
 }
 function ringEl(pct){const C=2*Math.PI*52,r=h("div",{class:"ring",role:"img","aria-label":"نسبة الإنجاز "+pct+"%"});
   r.innerHTML='<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="rt"></circle>'+(pct?'<circle cx="60" cy="60" r="52" class="rv" stroke-dasharray="'+(C*pct/100).toFixed(1)+' '+C.toFixed(1)+'" transform="rotate(-90 60 60)"></circle>':'')+'</svg><b>'+pct+'%</b>';return r;}
-function nowPeriod(){const t=new Date().getHours()+new Date().getMinutes()/60;
-  if(t<4)return "isha";if(t<11.5)return "fajr";if(t<15)return "dhuhr";if(t<17.5)return "asr";if(t<19)return "maghrib";return "isha";}
+function nowPeriod(){return periodAt(nowHM(),today());}
 const CHECK='<svg viewBox="0 0 24 24" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>';
 
 /* ---------- storage + auth ---------- */
 let me=null,isAdmin=false,admin={rows:null,state:"idle"},userName="",sb=null,userId=null,authMode="in",authBusy=false,rec=null,recChunks=[],recTimer=0,recCancel=false;
-const fresh=()=>({items:[],sections:defaults(),money:{salary:0,fixed:[]},shifts:[]});
+const fresh=()=>({items:[],sections:defaults(),money:{salary:0,fixed:[]},shifts:[],settings:{city:"",prayMin:30}});
 function setSync(t,err){const s=$("sync");s.textContent=t;s.className="sync"+(err?" err":"");}
 function note(t){const n=$("notice");n.textContent=t;n.hidden=!t;}
 async function save(){
@@ -470,7 +507,7 @@ async function save(){
   saving=true;setSync("يحفظ…");
   try{
     do{dirty=false;
-      const r=await sb.from("zm_state").upsert({user_id:userId,data:JSON.parse(JSON.stringify({v:5,items:S.items,sections:S.sections,money:S.money,shifts:S.shifts||[]})),updated_at:new Date().toISOString()});
+      const r=await sb.from("zm_state").upsert({user_id:userId,data:JSON.parse(JSON.stringify({v:6,items:S.items,sections:S.sections,money:S.money,shifts:S.shifts||[],settings:setg()})),updated_at:new Date().toISOString()});
       if(r.error)throw r.error;
     }while(dirty);
     setSync("محفوظ");
@@ -482,6 +519,8 @@ function applyData(d){
   S.items=Array.isArray(d.items)?JSON.parse(JSON.stringify(d.items)):[];
   if(Array.isArray(d.sections)&&d.sections.length)S.sections=d.sections.filter(x=>x&&x.k&&x.n).map((x,i)=>({k:String(x.k),n:String(x.n).slice(0,40),ic:ICONS[x.ic]?x.ic:((defaults().find(y=>y.k===x.k)||{}).ic||"star"),c:Number(x.c)>=0?Number(x.c)%10:i%10}));
   if(d.money&&typeof d.money==="object"){S.money.salary=Number(d.money.salary)||0;S.money.fixed=Array.isArray(d.money.fixed)?JSON.parse(JSON.stringify(d.money.fixed)):[];}
+  if(d.settings&&typeof d.settings==="object"){const g=d.settings;S.settings={city:String(g.city||""),prayMin:[15,20,30,45,60].indexOf(Number(g.prayMin))>=0?Number(g.prayMin):30};
+    if(g.city==="gps"&&isFinite(g.lat)&&isFinite(g.lng)){S.settings.lat=Number(g.lat);S.settings.lng=Number(g.lng);S.settings.tz=isFinite(g.tz)?Number(g.tz):3;}}
   S.shifts=Array.isArray(d.shifts)?JSON.parse(JSON.stringify(d.shifts)).filter(x=>x&&x.section&&Array.isArray(x.days)&&validTime(x.start)&&validTime(x.end)):[];
 }
 async function enter(id){
@@ -561,6 +600,11 @@ function paintMe(){const i=$("meinit");if(i)i.textContent=initial();const b=docu
 const fmtD=x=>{try{return x?new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn",{day:"numeric",month:"long",year:"numeric"}).format(new Date(x)):"—";}catch(e){return "—";}};
 const infoRow=(l,v)=>h("div",{class:"irow"},h("span",{},l),h("b",{},v));
 const stat=(n,l)=>h("div",{class:"tile stat"},h("b",{},n),h("span",{},l));
+function locate(){if(!navigator.geolocation){toast("المتصفح ما يدعم تحديد الموقع. اختر مدينتك من القائمة.");render();return;}
+  toast("نحدد موقعك…");
+  navigator.geolocation.getCurrentPosition(pos=>{const g=setg();g.city="gps";g.lat=Math.round(pos.coords.latitude*1e4)/1e4;g.lng=Math.round(pos.coords.longitude*1e4)/1e4;
+    g.tz=-new Date().getTimezoneOffset()/60;change();toast("انضبطت المواقيت على موقعك");},
+    ()=>{toast("ما قدرنا نحدد موقعك. اسمح للموقع بالوصول لموقعك، أو اختر مدينتك من القائمة.");render();},{timeout:12000,maximumAge:600000});}
 function viewAccount(){
   const tasks=S.items.filter(i=>i.kind==="task"),done=tasks.filter(i=>st(i)==="done").length;
   const debts=S.items.filter(i=>i.kind==="debt"&&!i.settled).length,email=me&&me.email?me.email:"—";
@@ -581,6 +625,14 @@ function viewAccount(){
       infoRow("تاريخ التسجيل",fmtD(me&&me.created_at)),infoRow("آخر دخول",fmtD(me&&me.last_sign_in_at)),infoRow("نوع الحساب",isAdmin?"مدير الموقع":"مستخدم")),
     h("h2",{},"ملخص بياناتك"),
     h("div",{class:"tiles"},stat(tasks.length,"مهمة"),stat(done,"منجزة"),stat(S.sections.length,"قسم"),stat(debts,"دين مفتوح"),stat(S.money.fixed.length,"مصروف ثابت")),
+    h("h2",{},"مواقيت الصلاة"),
+    (()=>{const g=setg(),pt=prayerTimes(today());
+      const opts=(g.city?[]:[{k:"",n:"اختر مدينتك"}]).concat(CITIES.map(c=>({k:c.k,n:c.n})),[{k:"gps",n:g.city==="gps"?"موقعي الحالي (محدد)":"موقعي الحالي (تحديد تلقائي)"}]);
+      const cs=sel("city",opts,g.city||"",v=>{if(v==="gps"){locate();return;}g.city=v;delete g.lat;delete g.lng;delete g.tz;change();toast("انضبطت المواقيت على "+loc().n);});
+      const ds=sel("praymin",[15,20,30,45,60].map(n=>({k:String(n),n:n+" دقيقة"})),String(g.prayMin||30),v=>{g.prayMin=Number(v);change();});
+      return h("div",{class:"card"},h("div",{class:"grid2"},field("المدينة","city",cs),field("مدة الصلاة من الأذان","praymin",ds)),
+        h("div",{style:"margin-top:10px"},[["fajr","الفجر"],["sunrise","الشروق"],["dhuhr",pd(today()).getDay()===5?"الجمعة":"الظهر"],["asr","العصر"],["maghrib","المغرب"],["isha","العشاء"]].map(([k,n])=>infoRow(n,fmtT(pt[k])))),
+        h("p",{class:"sub",style:"margin:4px 0 12px"},"محسوبة بطريقة أم القرى لـ"+loc().n+(isRamadan(today())?"، والعشاء في رمضان بعد المغرب بساعتين":"")+". الجمعة تاخذ ساعة على الأقل."));})(),
     h("h2",{},"تعديل الحساب"),
     h("div",{class:"card"},h("div",{class:"fld"},h("label",{for:"accname"},"الاسم"),h("div",{class:"row"},nm,saveName)),
       h("div",{class:"fld"},h("label",{for:"accpass"},"كلمة مرور جديدة (8 خانات أو أكثر)"),h("div",{class:"row"},pw,savePw))),
@@ -644,6 +696,14 @@ function remove(it,arr){
   arr=arr||S.items;const i=arr.indexOf(it);if(i<0)return;
   arr.splice(i,1);lastDeleted={it,i,arr};change();toast("انحذف البند",true);
 }
+function prayerRow(w,live){const ic=h("span",{class:"pico","aria-hidden":"true"});ic.innerHTML='<svg viewBox="0 0 24 24">'+ICONS.mosque+'</svg>';
+  return h("div",{class:"prayer"+(live?" live":"")},ic,h("div",{class:"tbody"},h("span",{class:"ttitle"},"صلاة "+w.n),h("span",{class:"why"},"الأذان "+fmtT(w.start)+" · إلى "+fmtT(w.end))),
+    live?h("span",{class:"nowpill"},"الآن"):null);}
+function nextPrayerLine(){const hm=nowHM(),t=today(),pw=prayerWindows(t),cur=pw.find(z=>hm>=z.start&&hm<z.end);
+  if(cur)return h("div",{class:"nextp"},"الحين وقت صلاة "+cur.n+" · "+loc().n);
+  let n=pw.find(z=>z.start>hm),dayTxt="";if(!n){n=prayerWindows(addDays(t,1))[0];dayTxt=" بكرة";}
+  const m=dayTxt?minsTo(hm,"23:59")+1+minsTo("00:00",n.start):minsTo(hm,n.start),hrs=Math.floor(m/60),mm=m%60;
+  return h("div",{class:"nextp"},"الصلاة الجاية: "+n.n+dayTxt+" "+fmtT(n.start)+" · بعد "+(hrs?hrs+" س ":"")+mm+" د · "+loc().n);}
 function shiftRow(x,live){const sec=secOf(x.section);
   return h("div",{class:"shift"+(live?" live":""),style:"--c:var(--c"+sec.c+")"},ico(sec.ic,"sico"),
     h("div",{class:"tbody"},h("span",{class:"ttitle"},"دوام "+sec.n),h("span",{class:"why"},fmtT(x.start)+" – "+fmtT(x.end))),
@@ -662,16 +722,21 @@ function viewToday(){
     h("div",{class:"big"},loading?"نحمّل بنودك…":isT?(total?"أنجزت "+dn+" من "+total:"يومك فاضي للحين"):(mine.length?mine.length+" مهام "+relDay(d):"ما فيه مهام "+relDay(d))),
     h("div",{class:"lbl"},[live?"أنت الحين في دوام "+secOf(live.section).n:null,
       total?[(total-dn)+" باقية",late.length?late.length+" متأخرة":null,stalledN?stalledN+" متعثرة":null].filter(Boolean).join(" · "):(isT&&!live?"اضغط «أضف» وقل اللي عندك":null)].filter(Boolean).join(" · ")))),
+    isT?nextPrayerLine():null,
+    setg().city?null:h("button",{class:"try",type:"button",onclick:()=>{tab="account";render();$("view").scrollTop=0;}},"اختر مدينتك",h("small",{},"الفترات الحين على مواقيت الرياض. حدد مدينتك عشان تنضبط على مواقيت الصلاة عندك.")),
     h("div",{class:"daynav"},nb("اليوم السابق",'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',addDays(d,-1)),
       h("div",{class:"dn"},h("b",{},relDay(d)),isT||d===tomorrow()||d===addDays(t,-1)?h("span",{},fmtDay(d)):null),
       nb("اليوم التالي",'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>',addDays(d,1))),
     h("div",{class:"dayjump"},di,isT?null:h("button",{class:"ghost",type:"button",onclick:()=>go(t)},"ارجع لليوم"))];
   if(late.length)out.push(h("div",{},h("div",{class:"plabel"},"متأخرة"),late.map(i=>taskRow(i,h("span",{},"من "+relDay(i.date))))));
-  const during=i=>{if(!validTime(i.time))return null;const x=sh.find(z=>covers(z,i.time));return x?h("span",{},"أثناء دوام "+secOf(x.section).n):null;};
+  const pw=prayerWindows(d);
+  const during=i=>{if(!validTime(i.time))return null;const x=sh.find(z=>covers(z,i.time)),w=pw.find(z=>i.time>=z.start&&i.time<z.end);
+    const t=[w?"وقت صلاة "+w.n:null,x?"أثناء دوام "+secOf(x.section).n:null].filter(Boolean).join(" · ");return t?h("span",{},t):null;};
   const rein=h("div",{class:"rein"});
   for(const p of PERIODS){
     const ent=[];
-    sh.filter(x=>perOfTime(x.start)===p.k).forEach(x=>ent.push({t:x.start,el:shiftRow(x,live===x)}));
+    const w=pw.find(z=>z.k===p.k);ent.push({t:w.start,el:prayerRow(w,isT&&hm>=w.start&&hm<w.end)});
+    sh.filter(x=>perOfTime(x.start,d)===p.k).forEach(x=>ent.push({t:x.start,el:shiftRow(x,live===x)}));
     mine.filter(i=>perOf(i)===p.k).forEach(i=>ent.push({t:validTime(i.time)?i.time:"99",el:taskRow(i,during(i))}));
     ent.sort((a,b)=>a.t.localeCompare(b.t));
     const now=isT&&p.k===np;
