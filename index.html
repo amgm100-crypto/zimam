@@ -394,7 +394,7 @@ function nowPeriod(){const t=new Date().getHours()+new Date().getMinutes()/60;
 const CHECK='<svg viewBox="0 0 24 24" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>';
 
 /* ---------- storage + auth ---------- */
-let sb=null,userId=null,authMode="in",authBusy=false,rec=null,recChunks=[],recTimer=0,recCancel=false;
+let userName="",sb=null,userId=null,authMode="in",authBusy=false,rec=null,recChunks=[],recTimer=0,recCancel=false;
 const fresh=()=>({items:[],sections:defaults(),money:{salary:0,fixed:[]}});
 function setSync(t,err){const s=$("sync");s.textContent=t;s.className="sync"+(err?" err":"");}
 function note(t){const n=$("notice");n.textContent=t;n.hidden=!t;}
@@ -443,24 +443,27 @@ function renderAuth(){
   const T={in:["دخول","ادخل"],up:["حساب جديد","أنشئ الحساب"],forgot:["استعادة كلمة المرور","أرسل رابط الاستعادة"],newpass:["كلمة مرور جديدة","احفظ كلمة المرور"]}[authMode];
   const em=h("input",{type:"email",id:"aemail",autocomplete:"email",inputmode:"email",required:true,dir:"ltr"});
   const pw=h("input",{type:"password",id:"apass",autocomplete:authMode==="in"?"current-password":"new-password",required:true,minlength:authMode==="in"?"1":"8",dir:"ltr"});
+  const nm=h("input",{type:"text",id:"aname",autocomplete:"name",maxlength:"40",required:true});
   const go=h("button",{class:"btn",type:"submit",id:"ago"},T[1]);
   const link=(label,mode)=>h("button",{class:"link",type:"button",onclick:()=>{authMode=mode;renderAuth();}},label);
   const form=h("form",{novalidate:true,onsubmit:async e=>{e.preventDefault();if(authBusy||!sb)return;
-      const email=em.value.trim(),pass=pw.value,here=location.origin+location.pathname;
+      const email=em.value.trim(),pass=pw.value,here=location.origin+location.pathname,name=nm.value.trim().replace(/\s+/g," ").slice(0,40);
+      if(authMode==="up"&&name.length<2){authMsg("اكتب اسمك.","err");nm.focus();return;}
       if(authMode!=="newpass"&&!/^\S+@\S+\.\S+$/.test(email)){authMsg("اكتب إيميل صحيح.","err");em.focus();return;}
       if((authMode==="up"||authMode==="newpass")&&pass.length<8){authMsg("كلمة المرور لازم 8 خانات أو أكثر.","err");pw.focus();return;}
       if(authMode==="in"&&!pass){authMsg("اكتب كلمة المرور.","err");pw.focus();return;}
       authBusy=true;go.disabled=true;authMsg("لحظة…");
       try{
         if(authMode==="in"){const r=await sb.auth.signInWithPassword({email,password:pass});if(r.error)throw r.error;}
-        else if(authMode==="up"){const r=await sb.auth.signUp({email,password:pass,options:{emailRedirectTo:here}});if(r.error)throw r.error;
+        else if(authMode==="up"){const r=await sb.auth.signUp({email,password:pass,options:{emailRedirectTo:here,data:{full_name:name}}});if(r.error)throw r.error;
           if(r.data.user&&r.data.user.identities&&!r.data.user.identities.length)authMsg("هذا الإيميل مسجّل من قبل. ادخل بكلمة مرورك.","err");
           else if(!r.data.session)authMsg("أرسلنا رابط تأكيد على إيميلك. افتحه ثم ادخل.","ok");}
         else if(authMode==="forgot"){const r=await sb.auth.resetPasswordForEmail(email,{redirectTo:here});if(r.error)throw r.error;authMsg("إذا الإيميل مسجّل عندنا، بيوصلك رابط الاستعادة.","ok");}
         else{const r=await sb.auth.updateUser({password:pass});if(r.error)throw r.error;authMode="in";const g=await sb.auth.getSession();
-          if(g.data.session){userId=g.data.session.user.id;enter(userId);}else renderAuth();}
+          if(g.data.session){userId=g.data.session.user.id;userName=String((g.data.session.user.user_metadata||{}).full_name||"").slice(0,40);enter(userId);}else renderAuth();}
       }catch(err){authMsg(authErr(err),"err");}
       authBusy=false;go.disabled=false;}},
+    authMode==="up"?h("div",{class:"fld"},h("label",{for:"aname"},"الاسم"),nm):null,
     authMode!=="newpass"?h("div",{class:"fld"},h("label",{for:"aemail"},"الإيميل"),em):null,
     authMode!=="forgot"?h("div",{class:"fld"},h("label",{for:"apass"},authMode==="in"?"كلمة المرور":"كلمة المرور (8 خانات أو أكثر)"),pw):null,
     go,h("div",{class:"authmsg",id:"authmsg",role:"status"}));
@@ -474,9 +477,15 @@ async function boot(){
   sb.auth.onAuthStateChange((ev,session)=>{
     if(ev==="PASSWORD_RECOVERY"){authMode="newpass";showAuth();return;}
     const id=session&&session.user?session.user.id:null;
+    userName=id?String((session.user.user_metadata||{}).full_name||"").slice(0,40):"";
     if(id){if(id!==userId&&authMode!=="newpass"){userId=id;setTimeout(()=>enter(id),0);}}
     else if(userId||ev==="INITIAL_SESSION"||ev==="SIGNED_OUT"){userId=null;loaded=false;S=fresh();showAuth();}
   });
+}
+function greet(){
+  if(userName)return h("div",{class:"lbl"},"حياك الله يا "+userName);
+  if(!userId)return null;
+  return h("button",{class:"link",type:"button",style:"color:inherit;padding:4px 0",onclick:()=>{sheetMode="name";$("backdrop").classList.add("open");renderSheet();const f=$("myname");if(f)f.focus();}},"أضف اسمك");
 }
 async function ai(body){
   try{const r=await sb.functions.invoke("zimam-ai",{body});
@@ -521,7 +530,7 @@ function viewToday(){
   const next=tasks.filter(i=>i.date===tm);
   const total=mine.length+late.length,dn=mine.filter(i=>i.done).length,pct=total?Math.round(dn/total*100):0;
   const stalledN=mine.filter(i=>st(i)==="stalled").length;
-  const out=[h("div",{class:"hero"},ringEl(pct),h("div",{},
+  const out=[h("div",{class:"hero"},ringEl(pct),h("div",{},greet(),
     h("div",{class:"big"},loading?"نحمّل بنودك…":total?"أنجزت "+dn+" من "+total:"يومك فاضي للحين"),
     h("div",{class:"lbl"},total?[(total-dn)+" باقية",late.length?late.length+" متأخرة":null,stalledN?stalledN+" متعثرة":null].filter(Boolean).join(" · "):"اضغط «أضف» وقل اللي عندك"))),
     h("h2",{},"جدول اليوم")];
@@ -757,6 +766,15 @@ function renderSheet(){
         if(!(Number(d.amount)>0)){$("fstatus").textContent="اكتب المبلغ الشهري.";am.focus();return;}
         S.money.fixed.push({id:uid(),cat:d.cat,name:(d.name||"").trim().slice(0,40),amount:Number(d.amount),paid:{}});
         closeSheet();change();toast("انضاف المصروف الثابت");}},"أضف المصروف")));
+  }else if(sheetMode==="name"){
+    const f=h("input",{type:"text",id:"myname",autocomplete:"name",maxlength:"40"});f.value=userName;
+    const b=h("button",{class:"btn",type:"button",onclick:async()=>{
+      const n=f.value.trim().replace(/\s+/g," ").slice(0,40);if(n.length<2){$("nstatus").textContent="اكتب اسمك.";f.focus();return;}
+      b.disabled=true;const r=await sb.auth.updateUser({data:{full_name:n}});b.disabled=false;
+      if(r.error){$("nstatus").textContent="ما انحفظ الاسم. تأكد من الاتصال وجرّب.";return;}
+      userName=n;closeSheet();render();toast("انحفظ اسمك");}},"احفظ الاسم");
+    put(sh,sheetHead("اسمك"),h("div",{class:"fld"},h("label",{for:"myname"},"الاسم اللي نناديك فيه"),f),
+      h("div",{class:"status err",id:"nstatus",role:"status"}),h("div",{class:"row"},b));
   }
 }
 function openTask(it){cur=it;sheetMode="task";$("backdrop").classList.add("open");renderSheet();}
