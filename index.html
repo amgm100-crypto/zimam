@@ -328,6 +328,7 @@ nav button[hidden]{display:none!important}
 .prayer .ttitle{font-weight:600}
 .prayer.live{box-shadow:0 0 0 2px var(--accent)}
 .nextp{margin-top:10px;padding:8px 12px;border-radius:12px;background:var(--surface);border:1px solid var(--line);font-size:14px;text-align:center;font-variant-numeric:tabular-nums}
+.sum .two>div{white-space:nowrap;min-width:0}
 </style>
 </head>
 <body>
@@ -390,7 +391,7 @@ const cat=it=>{const s=st(it);return s==="done"?"done":s==="stalled"?"stalled":i
 function setStatus(it,s){const was=!!it.done;it.status=s;it.done=s==="done";it.doneAt=it.done?today():null;if(s!=="stalled")it.reason="";
   if(it.rep&&it.done&&!was)spawnNext(it);else if(it.repNext&&was&&!it.done)unspawn(it);}
 const DAYS=["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"],DAYS_S=["أحد","اثنين","ثلاثاء","أربعاء","خميس","جمعة","سبت"];
-const REPS=[{k:"",n:"لا يتكرر"},{k:"daily",n:"كل يوم"},{k:"weekly",n:"كل أسبوع"},{k:"monthly",n:"كل شهر"},{k:"yearly",n:"كل سنة"}];
+const REPS=[{k:"",n:"لا يتكرر"},{k:"daily",n:"كل يوم"},{k:"weekly",n:"كل أسبوع"},{k:"biweekly",n:"كل أسبوعين"},{k:"monthly",n:"كل شهر"},{k:"yearly",n:"كل سنة"}];
 const repName=k=>(REPS.find(r=>r.k===k)||REPS[0]).n;
 const REPICO='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>';
 const isISO=x=>/^\d{4}-\d{2}-\d{2}$/.test(String(x||""));
@@ -399,6 +400,7 @@ const addDays=(x,n)=>{const d=pd(x);d.setDate(d.getDate()+n);return iso(d);};
 function nextDate(x,f,anchor){const d=pd(x);
   if(f==="daily"){d.setDate(d.getDate()+1);return iso(d);}
   if(f==="weekly"){d.setDate(d.getDate()+7);return iso(d);}
+  if(f==="biweekly"){d.setDate(d.getDate()+14);return iso(d);}
   const y=d.getFullYear()+(f==="yearly"?1:0),m=d.getMonth()+(f==="monthly"?1:0),a=anchor||d.getDate(),last=new Date(y,m+1,0).getDate();
   return iso(new Date(y,m,Math.min(a,last)));}
 function spawnNext(it){if(it.repNext&&S.items.some(x=>x.id===it.repNext))return;
@@ -455,10 +457,10 @@ const EXAMPLE="اليوم عندي زيارة للوالد بعد العصر، �
 
 const FIXED_CATS=["إيجار","فاتورة كهرباء","فاتورة ماء","إنترنت","جوال","قسط سيارة","قسط أو قرض","اشتراكات","عمالة منزلية","رسوم مدارس","أخرى"];
 const EXP_CATS=["مقاضي البيت","بنزين وسيارة","مطاعم وقهوة","صحة وعلاج","ملابس","مناسبات وهدايا","صدقة وتبرع","أخرى"];
-let S={items:[],sections:defaults(),money:{salary:0,fixed:[]}};
+let S={items:[],sections:defaults(),money:{sources:[],fixed:[]}};
 let tab="today",scope="today",pick=null,cur=null,openSec=null,loading=true,loaded=false,ref=null,saving=false,dirty=false;
 let sample=null,dict=null,dictDenied=false,listening=false;
-let newName="",newIcon="star",fixedDraft=null,sheetMode=null,composeText="",drafts=[],fromParse=false,busy=false,lastDeleted=null,toastTimer=0;
+let srcDraft={name:"",amount:""},newName="",newIcon="star",fixedDraft=null,sheetMode=null,composeText="",drafts=[],fromParse=false,busy=false,lastDeleted=null,toastTimer=0;
 
 const $=id=>document.getElementById(id);
 const put=(el,...kids)=>el.replaceChildren(...kids.flat(Infinity).filter(k=>k!=null&&k!==false));
@@ -498,7 +500,7 @@ const CHECK='<svg viewBox="0 0 24 24" fill="none" stroke-width="3.5" stroke-line
 
 /* ---------- storage + auth ---------- */
 let me=null,isAdmin=false,admin={rows:null,state:"idle"},userName="",sb=null,userId=null,authMode="in",authBusy=false,rec=null,recChunks=[],recTimer=0,recCancel=false;
-const fresh=()=>({items:[],sections:defaults(),money:{salary:0,fixed:[]},shifts:[],settings:{city:"",prayMin:30}});
+const fresh=()=>({items:[],sections:defaults(),money:{sources:[],fixed:[]},shifts:[],settings:{city:"",prayMin:30}});
 function setSync(t,err){const s=$("sync");s.textContent=t;s.className="sync"+(err?" err":"");}
 function note(t){const n=$("notice");n.textContent=t;n.hidden=!t;}
 async function save(){
@@ -518,7 +520,7 @@ function change(){render();save();}
 function applyData(d){
   S.items=Array.isArray(d.items)?JSON.parse(JSON.stringify(d.items)):[];
   if(Array.isArray(d.sections)&&d.sections.length)S.sections=d.sections.filter(x=>x&&x.k&&x.n).map((x,i)=>({k:String(x.k),n:String(x.n).slice(0,40),ic:ICONS[x.ic]?x.ic:((defaults().find(y=>y.k===x.k)||{}).ic||"star"),c:Number(x.c)>=0?Number(x.c)%10:i%10}));
-  if(d.money&&typeof d.money==="object"){S.money.salary=Number(d.money.salary)||0;S.money.fixed=Array.isArray(d.money.fixed)?JSON.parse(JSON.stringify(d.money.fixed)):[];}
+  if(d.money&&typeof d.money==="object"){const sal=Number(d.money.salary)||0;S.money.sources=Array.isArray(d.money.sources)?JSON.parse(JSON.stringify(d.money.sources)).filter(x=>x&&x.name&&Number(x.amount)>0):(sal>0?[{id:uid(),name:"الراتب",amount:sal}]:[]);S.money.fixed=Array.isArray(d.money.fixed)?JSON.parse(JSON.stringify(d.money.fixed)):[];}
   if(d.settings&&typeof d.settings==="object"){const g=d.settings;S.settings={city:String(g.city||""),prayMin:[15,20,30,45,60].indexOf(Number(g.prayMin))>=0?Number(g.prayMin):30};
     if(g.city==="gps"&&isFinite(g.lat)&&isFinite(g.lng)){S.settings.lat=Number(g.lat);S.settings.lng=Number(g.lng);S.settings.tz=isFinite(g.tz)?Number(g.tz):3;}}
   S.shifts=Array.isArray(d.shifts)?JSON.parse(JSON.stringify(d.shifts)).filter(x=>x&&x.section&&Array.isArray(x.days)&&validTime(x.start)&&validTime(x.end)):[];
@@ -836,7 +838,7 @@ function viewMoney(){
   const sum=a=>a.reduce((t,i)=>t+Number(i.amount||0),0);
   const inM=S.items.filter(i=>i.kind==="income"&&String(i.date).slice(0,7)===ym);
   const exM=S.items.filter(i=>i.kind==="expense"&&String(i.date).slice(0,7)===ym);
-  const salary=Number(M.salary||0),inc=salary+sum(inM),fixedT=sum(M.fixed),paid=M.fixed.filter(f=>f.paid&&f.paid[ym]),varT=sum(exM),left=inc-fixedT-varT;
+  M.sources=M.sources||[];const monthly=sum(M.sources),inc=monthly+sum(inM),fixedT=sum(M.fixed),paid=M.fixed.filter(f=>f.paid&&f.paid[ym]),varT=sum(exM),left=inc-fixedT-varT;
   const pf=inc>0?Math.min(100,fixedT/inc*100):(fixedT?50:0),pv=inc>0?Math.max(0,Math.min(100-pf,varT/inc*100)):(varT?50:0);
   const debts=S.items.filter(i=>i.kind==="debt");
   const owe=debts.filter(i=>i.dir!=="owed"),owed=debts.filter(i=>i.dir==="owed");
@@ -849,10 +851,19 @@ function viewMoney(){
       h("div",{},h("div",{class:"lbl"},h("i",{class:"b2"}),"المتغيرة"),sar(varT))),
     h("div",{class:"bar",role:"img","aria-label":"الثابتة "+Math.round(pf)+"% والمتغيرة "+Math.round(pv)+"% من الدخل"},
       h("span",{style:"width:"+pf+"%"}),h("span",{class:"b2",style:"width:"+pv+"%"})))];
-  const sal=h("input",{type:"number",id:"salary",min:"0",step:"any",inputmode:"decimal",placeholder:"0"});if(salary)sal.value=salary;
-  sal.addEventListener("change",()=>{M.salary=Math.max(0,Number(sal.value)||0);change();toast("انحفظ الراتب");});
-  out.push(h("h2",{},"الراتب الشهري"),h("div",{class:"mrow"},h("div",{class:"tbody"},h("label",{for:"salary",class:"ttitle"},"راتبك كل شهر"),
-    h("small",{},"ينحسب تلقائياً في دخل كل شهر")),h("div",{class:"salbox"},sal,"ر.س")));
+  const srcIn=h("input",{type:"text",id:"srcname",maxlength:"40",placeholder:"مثال: إمامة المسجد"});srcIn.value=srcDraft.name;srcIn.addEventListener("input",()=>{srcDraft.name=srcIn.value;});
+  const srcAm=h("input",{type:"number",id:"srcamt",min:"0",step:"any",inputmode:"decimal",placeholder:"المبلغ"});srcAm.value=srcDraft.amount;srcAm.addEventListener("input",()=>{srcDraft.amount=srcAm.value;});
+  const addSrc=()=>{const n=srcDraft.name.trim().replace(/\s+/g," ").slice(0,40),a=Number(srcDraft.amount);
+    if(!n){toast("اكتب اسم مصدر الدخل.");srcIn.focus();return;}if(!(a>0)){toast("اكتب المبلغ الشهري.");srcAm.focus();return;}
+    M.sources.push({id:uid(),name:n,amount:a});srcDraft={name:"",amount:""};change();toast("انضاف «"+n+"» لدخلك الشهري");};
+  out.push(h("div",{class:"gh"},h("h2",{},"الدخل الشهري الثابت"),h("span",{},M.sources.length?sar(monthly)+" كل شهر":"")),
+    h("p",{class:"sub"},"الراتب وأي دخل يتكرر كل شهر. ينحسب تلقائياً في كل شهر، فلا تسجله مرة ثانية كدخل إضافي."),
+    M.sources.length?M.sources.map(x=>{const am=h("input",{type:"number",id:"src-"+x.id,min:"0",step:"any",inputmode:"decimal","aria-label":"المبلغ الشهري لـ"+x.name});am.value=x.amount;
+      am.addEventListener("change",()=>{const a=Number(am.value);if(a>0){x.amount=a;change();toast("انحفظ المبلغ");}else{am.value=x.amount;toast("المبلغ لازم يكون أكبر من صفر.");}});
+      return h("div",{class:"mrow"},h("div",{class:"tbody"},h("div",{class:"ttitle"},x.name)),h("div",{class:"salbox"},am,"ر.س"),
+        h("button",{class:"x",type:"button","aria-label":"حذف: "+x.name,onclick:()=>remove(x,M.sources)},"×"));})
+      :h("p",{class:"none"},"ما سجّلت دخل شهري للحين."),
+    h("div",{class:"fld"},h("label",{for:"srcname"},"مصدر دخل شهري جديد"),h("div",{class:"row"},srcIn,srcAm,h("button",{class:"ghost",type:"button",onclick:addSrc},"أضف"))));
   out.push(h("div",{class:"gh"},h("h2",{},"مصروفات ثابتة"),h("span",{},M.fixed.length?"مدفوع "+paid.length+" من "+M.fixed.length:""),
     h("button",{class:"ghost",type:"button","aria-label":"أضف مصروف ثابت",onclick:()=>{fixedDraft={cat:FIXED_CATS[0],name:"",amount:null};sheetMode="fixed";$("backdrop").classList.add("open");renderSheet();}},"أضف")));
   out.push(M.fixed.length?M.fixed.map(f=>{const p=!!(f.paid&&f.paid[ym]);
@@ -1074,7 +1085,7 @@ function confirmDrafts(){
   if(gotoTab)tab=gotoTab;else if(tasks)tab="today";else if(money)tab="money";
   else if(acts.some(k=>k==="add_shift"))tab="today";
   else if(acts.some(k=>k.indexOf("section")>=0))tab="sections";
-  else if(acts.some(k=>k==="set_salary"||k.indexOf("fixed")>=0||k==="settle_debt"))tab="money";
+  else if(acts.some(k=>k==="set_salary"||k==="set_income"||k.indexOf("fixed")>=0||k==="settle_debt"))tab="money";
   change();toast(actNote||(n===1?"تم التنفيذ":"تم تنفيذ "+n+" بنود"));
 }
 function normAction(o,open,fx,db){
@@ -1082,7 +1093,9 @@ function normAction(o,open,fx,db){
   if(k==="add_section"){const n=nm(o.name);return n&&!S.sections.some(y=>y.n===n)?{kind:k,act:true,title:"إضافة قسم «"+n+"»",name:n,icon:ICONS[o.icon]?o.icon:"star"}:null;}
   if(k==="rename_section"){const x=sec(o.section),n=nm(o.name);return x&&n?{kind:k,act:true,title:"تغيير اسم قسم «"+x.n+"» إلى «"+n+"»",target:x,name:n}:null;}
   if(k==="delete_section"){const x=sec(o.section);return x&&x.k!=="money"?{kind:k,act:true,title:"حذف قسم «"+x.n+"»",target:x}:null;}
-  if(k==="set_salary"){const a=num(o.amount);return a?{kind:k,act:true,title:"الراتب الشهري: "+sar(a),amount:a}:null;}
+  if(k==="set_salary"||k==="set_income"){const a=num(o.amount),n=nm(o.name)||"الراتب";if(!a)return null;
+    const ex=(S.money.sources||[]).find(x=>x.name===n)||(k==="set_salary"&&(S.money.sources||[]).length===1?S.money.sources[0]:null);
+    return {kind:"set_income",act:true,title:(ex?"تعديل دخل شهري: «"+ex.name+"» ":"دخل شهري ثابت: «"+n+"» ")+sar(a),target:ex,name:n,amount:a};}
   if(k==="add_fixed"){const a=num(o.amount),c=FIXED_CATS.indexOf(o.cat)>=0?o.cat:"أخرى";return a?{kind:k,act:true,title:"مصروف ثابت: "+(nm(o.name)||c)+" "+sar(a),cat:c,name:nm(o.name),amount:a}:null;}
   if(k==="pay_fixed"||k==="delete_fixed"){const f=fx[Number(o.ref)-1];if(!f)return null;const n=f.name||f.cat;
     return {kind:k,act:true,title:k==="pay_fixed"?"تعليم «"+n+"» مدفوع هذا الشهر":"حذف المصروف الثابت «"+n+"»",target:f};}
@@ -1091,7 +1104,7 @@ function normAction(o,open,fx,db){
     if(k==="delete_task")return {kind:k,act:true,title:"حذف مهمة «"+t.title+"»",target:t};
     if(k==="move_task"){const x=sec(o.section);return x?{kind:k,act:true,title:"نقل «"+t.title+"» إلى قسم «"+x.n+"»",target:t,section:x.k}:null;}
     const dt=isISO(o.date)?o.date:(o.day==="tomorrow"?tomorrow():today());return {kind:k,act:true,title:"نقل «"+t.title+"» إلى "+relDay(dt),target:t,date:dt};}
-  if(k==="set_repeat"){const t=open[Number(o.ref)-1],f=String(o.rep||"");if(!t||["","daily","weekly","monthly","yearly"].indexOf(f)<0)return null;
+  if(k==="set_repeat"){const t=open[Number(o.ref)-1],f=String(o.rep||"");if(!t||["","daily","weekly","biweekly","monthly","yearly"].indexOf(f)<0)return null;
     return {kind:k,act:true,title:f?"تكرار «"+t.title+"» "+repName(f):"إيقاف تكرار «"+t.title+"»",target:t,rep:f};}
   if(k==="add_shift"){const ds=[...new Set((Array.isArray(o.days)?o.days:[]).map(Number).filter(n=>n>=0&&n<=6))].sort();
     if(!ds.length||!validTime(o.start)||!validTime(o.end)||o.start===o.end)return null;
@@ -1106,7 +1119,7 @@ function applyAction(d){const ym=today().slice(0,7),M=S.money,k=d.kind;
   else if(k==="delete_section"){const i=S.sections.indexOf(d.target);if(i<0)return;
     if(S.items.some(x=>x.kind==="task"&&x.section===d.target.k)){actNote="قسم «"+d.target.n+"» فيه مهام، فما انحذف. انقلها أو احذفها أول.";return;}
     S.sections.splice(i,1);S.shifts=(S.shifts||[]).filter(z=>z.section!==d.target.k);if(openSec===d.target.k)openSec=null;}
-  else if(k==="set_salary")M.salary=d.amount;
+  else if(k==="set_income"){M.sources=M.sources||[];if(d.target&&M.sources.indexOf(d.target)>=0)d.target.amount=d.amount;else M.sources.push({id:uid(),name:d.name,amount:d.amount});}
   else if(k==="add_fixed")M.fixed.push({id:uid(),cat:d.cat,name:d.name,amount:d.amount,paid:{}});
   else if(k==="pay_fixed"){d.target.paid=d.target.paid||{};d.target.paid[ym]=true;}
   else if(k==="delete_fixed"){const i=M.fixed.indexOf(d.target);if(i>=0)M.fixed.splice(i,1);}
@@ -1133,7 +1146,7 @@ function normalize(out,open,fx,db){
     return {kind:kinds.indexOf(o.kind)>=0?o.kind:"task",title:String(o.title||"").slice(0,140),
       section:secs.indexOf(o.section)>=0?o.section:"@new:"+String(o.section||"").replace(/\s+/g," ").trim().slice(0,40),period:pers.indexOf(o.period)>=0?o.period:null,
       date:isISO(o.date)?o.date:(o.day==="tomorrow"?tomorrow():today()),time:validTime(o.time)?o.time:null,
-      rep:["daily","weekly","monthly","yearly"].indexOf(o.rep)>=0?o.rep:null,amount:isFinite(a)&&a>0?a:null,
+      rep:["daily","weekly","biweekly","monthly","yearly"].indexOf(o.rep)>=0?o.rep:null,amount:isFinite(a)&&a>0?a:null,
       person:o.person?String(o.person).slice(0,60):"",dir:o.dir==="owed"?"owed":"owe",cat:EXP_CATS.indexOf(o.cat)>=0?o.cat:"أخرى"};
   }).filter(d=>d&&d.title);
   const fresh=list.filter(d=>d.kind==="add_section").map(d=>d.name);
@@ -1149,7 +1162,7 @@ async function distribute(){
   const fx=S.money.fixed.slice(0,30),db=S.items.filter(i=>i.kind==="debt"&&!i.settled).slice(0,30);
   const r=await ai({action:"parse",text:text.slice(0,4000),sections:S.sections.map(x=>({k:x.k,n:x.n})),
     today:today(),weekday:DAYS[new Date().getDay()],open:open.map(i=>({title:i.title,status:stName(cat(i))})),cats:EXP_CATS,fixedCats:FIXED_CATS,
-    fixed:fx.map(f=>({title:f.name||f.cat,amount:f.amount})),debts:db.map(d=>({title:d.title,person:d.person,amount:d.amount,dir:d.dir}))});
+    fixed:fx.map(f=>({title:f.name||f.cat,amount:f.amount})),sources:(S.money.sources||[]).map(x=>({name:x.name,amount:x.amount})),debts:db.map(d=>({title:d.title,person:d.person,amount:d.amount,dir:d.dir}))});
   busy=false;const g=$("go");if(g)g.disabled=false;const s2=$("cstatus");
   if(r.ok){const ds=normalize(r.data,open,fx,db);
     if(ds.length){drafts=ds;fromParse=true;sheetMode="review";renderSheet();return;}
