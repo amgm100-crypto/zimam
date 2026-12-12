@@ -335,6 +335,12 @@ nav button[hidden]{display:none!important}
 .gh h2{white-space:nowrap}
 .dleft small{font-size:12px;color:var(--muted)}
 .lateTxt{color:var(--danger)!important;font-weight:600}
+.keybox{border-top:1px solid var(--line);padding-top:12px;margin-bottom:12px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+.steps{margin:6px 0 0;padding-inline-start:22px;display:grid;gap:10px;font-size:14px;line-height:1.7}
+.steps b{display:block}.steps span{color:var(--muted)}
+.ghost.danger{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,transparent)}
+.bnote{white-space:pre-line;font-size:13px;color:var(--muted);line-height:1.6}
 .warn{margin:6px 0;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--danger) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--danger) 35%,transparent);font-size:14px}
 select.mini{margin-top:4px;min-width:132px;min-height:34px;padding:2px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:13px;max-width:100%}
 .nextp.pay{margin-top:6px;background:color-mix(in srgb,var(--good) 9%,var(--surface))}
@@ -467,7 +473,7 @@ const pbar=(pct,label)=>h("span",{class:"pbar",role:"img","aria-label":label+" "
 const EXAMPLE="اليوم عندي زيارة للوالد بعد العصر، ومهمة بالشغل لازم أسلمها الظهر، وأدفع دين خالد 500 ريال، وصرفت 80 ريال بنزين";
 
 const FIXED_CATS=["إيجار","فاتورة كهرباء","فاتورة ماء","إنترنت","جوال","قسط سيارة","قسط أو قرض","اشتراكات","عمالة منزلية","رسوم مدارس","أخرى"];
-const EXP_CATS=["مقاضي البيت","بنزين وسيارة","مطاعم وقهوة","صحة وعلاج","ملابس","مناسبات وهدايا","صدقة وتبرع","أخرى"];
+const EXP_CATS=["مقاضي البيت","بنزين وسيارة","مطاعم وقهوة","صحة وعلاج","ملابس","مناسبات وهدايا","صدقة وتبرع","حوالات","سحب نقدي","رسوم بنكية","أخرى"];
 let S={items:[],sections:defaults(),money:{sources:[],fixed:[]}};
 let tab="today",scope="today",pick=null,cur=null,openSec=null,loading=true,loaded=false,ref=null,saving=false,dirty=false;
 let sample=null,dict=null,dictDenied=false,listening=false;
@@ -493,7 +499,7 @@ function sel(id,opts,val,onchange){
 const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const today=()=>iso(new Date());
 const tomorrow=()=>{const d=new Date();d.setDate(d.getDate()+1);return iso(d);};
-const fmt=n=>Number(n||0).toLocaleString("en-US",{maximumFractionDigits:2});
+const fmt=n=>{const v=Number(n||0);return v.toLocaleString("en-US",Number.isInteger(v)?{maximumFractionDigits:0}:{minimumFractionDigits:2,maximumFractionDigits:2});};
 const sar=n=>fmt(n)+" ر.س";
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const secOf=k=>S.sections.find(s=>s.k===k)||{k:k,n:"بدون قسم",c:5};
@@ -549,7 +555,7 @@ async function enter(id){
     if(r.data&&r.data.data)applyData(r.data.data);
     ensureSections();loaded=true;note("");
   }catch(e){note("تعذّر تحميل بياناتك، فما راح ينحفظ اللي تضيفه الآن. حدّث الصفحة وجرّب.");}
-  clearTimeout(timer);loading=false;render();
+  clearTimeout(timer);loading=false;render();pullBank();
   try{await sb.from("zm_members").upsert({user_id:id,last_seen:new Date().toISOString()});}catch(e){}
   try{const a=await sb.rpc("zm_is_admin");if(userId===id){isAdmin=!a.error&&a.data===true;render();}}catch(e){}
 }
@@ -604,7 +610,7 @@ async function boot(){
     const id=session&&session.user?session.user.id:null;
     userName=id?String((session.user.user_metadata||{}).full_name||"").slice(0,40):"";me=id?session.user:null;
     if(id){if(id!==userId&&authMode!=="newpass"){userId=id;setTimeout(()=>enter(id),0);}}
-    else if(userId||ev==="INITIAL_SESSION"||ev==="SIGNED_OUT"){userId=null;loaded=false;S=fresh();isAdmin=false;admin={rows:null,state:"idle"};paintMe();showAuth();}
+    else if(userId||ev==="INITIAL_SESSION"||ev==="SIGNED_OUT"){userId=null;loaded=false;S=fresh();isAdmin=false;bank={state:"?",last:null,key:null,confirmOff:false};bankUnknown=[];admin={rows:null,state:"idle"};paintMe();showAuth();}
   });
 }
 function greet(){
@@ -663,6 +669,72 @@ async function disablePush(){if(pushBusy)return;pushBusy=true;render();
   pushBusy=false;render();}
 async function testPush(){const r=await ai2("zimam-notify",{action:"test"});toast(r.ok&&r.data&&r.data.sent?"أرسلنا إشعار تجربة، المفروض يوصلك خلال ثواني":"ما وصل الإرسال. تأكد إن الإشعارات مفعّلة وجرّب.");}
 async function ai2(fn,body){try{const r=await sb.functions.invoke(fn,{body});return r.error?{ok:false}:{ok:true,data:r.data};}catch(e){return {ok:false};}}
+
+/* ---------- رسائل البنك ---------- */
+const BANK_URL=SB_URL+"/functions/v1/zimam-bank";
+let bank={state:"?",last:null,key:null,confirmOff:false},bankUnknown=[],bankPulling=false;
+const b64u=b=>btoa(String.fromCharCode.apply(null,b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const sha256=async t=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)))).map(x=>x.toString(16).padStart(2,"0")).join("");
+async function loadBank(){if(!sb||!userId)return;try{const r=await sb.from("zm_bank_keys").select("created_at,last_used").eq("user_id",userId).maybeSingle();
+  if(r.error)throw r.error;bank.state=r.data?"on":"off";bank.last=r.data?r.data.last_used:null;}catch(e){bank.state="err";}if(tab==="account")render();}
+async function makeBankKey(){bank.state="loading";render();
+  try{const key="zm_"+b64u(crypto.getRandomValues(new Uint8Array(32))),hash=await sha256(key);
+    await sb.from("zm_bank_keys").delete().eq("user_id",userId);
+    const r=await sb.from("zm_bank_keys").insert({user_id:userId,key_hash:hash});if(r.error)throw r.error;
+    bank={state:"on",last:null,key,confirmOff:false};toast("تجهّز مفتاح الربط. انسخه للاختصار الحين، ما راح يظهر مرة ثانية.");}
+  catch(e){bank.state="err";toast("ما قدرنا نجهز المفتاح. تأكد من الاتصال وجرّب.");}render();}
+async function dropBankKey(){if(!bank.confirmOff){bank.confirmOff=true;render();return;}
+  try{const r=await sb.from("zm_bank_keys").delete().eq("user_id",userId);if(r.error)throw r.error;bank={state:"off",last:null,key:null,confirmOff:false};toast("انلغى الربط. أي رسالة توصل بالمفتاح القديم تنرفض.");}
+  catch(e){toast("ما انلغى الربط. جرّب مرة ثانية.");}render();}
+async function copyTxt(t,label){try{await navigator.clipboard.writeText(t);toast("انسخ "+label);}catch(e){toast("ما قدرنا ننسخ. حدّده وانسخه يدوي.");}}
+function bankCard(){
+  if(bank.state==="?"){bank.state="loading";loadBank();}
+  const steps=[
+    ["افتح «الاختصارات»","ثم «التشغيل الآلي» ← زر «+» ← اختر «الرسالة»."],
+    ["حدد رسائل البنك","في «الرسالة تحتوي على» اكتب «مبلغ». واختر «تشغيل فوراً»، وطفّ «إشعار عند التشغيل»، ثم «التالي» ← «اختصار فارغ جديد»."],
+    ["أضف إجراء «الحصول على محتويات عنوان URL»","والصق الرابط تحت. اضغط «عرض المزيد» واختر الطريقة POST."],
+    ["أضف المفتاح","في «الرؤوس» أضف رأس اسمه x-zimam-key وقيمته المفتاح تحت."],
+    ["أرسل نص الرسالة","في «نص الطلب» اختر JSON، وأضف حقل نص اسمه text، وقيمته «مدخل الاختصار» ثم اختر منه «المحتوى»."],
+    ["كرّرها لكلمة SAR","سوّ أتمتة ثانية بنفس الخطوات لكن الرسالة تحتوي «SAR»، عشان ما تفوتك رسائل البنوك اللي تكتب العملة بالإنجليزي. لو وصلت نفس الرسالة مرتين تنسجل مرة وحدة."]];
+  const codeRow=(label,val,id)=>h("div",{class:"fld"},h("label",{for:id},label),h("div",{class:"row"},
+    (()=>{const i=h("input",{type:"text",id,readonly:true,dir:"ltr",class:"mono"});i.value=val;i.addEventListener("focus",()=>i.select());return i;})(),
+    h("button",{class:"ghost",type:"button",onclick:()=>copyTxt(val,label)},"انسخ")));
+  let body;
+  if(bank.state==="loading")body=[h("p",{class:"sub",style:"margin:12px 0"},"لحظة…")];
+  else if(bank.state==="err")body=[h("p",{class:"sub",style:"margin:12px 0"},"ما قدرنا نقرأ حالة الربط."),h("button",{class:"ghost",type:"button",style:"margin-bottom:12px",onclick:()=>{bank.state="?";render();}},"جرّب مرة ثانية")];
+  else if(bank.state==="off")body=[h("p",{class:"sub",style:"margin:12px 0"},"اربط رسائل بنكك على الآيفون، وكل شراء أو حوالة أو سحب ينسجل في المال لحاله. رموز التحقق ما تنقرأ ولا تنحفظ، وأرقام البطاقات والحسابات تنشال قبل أي قراءة."),
+    h("button",{class:"btn",type:"button",style:"width:100%;margin-bottom:14px",onclick:makeBankKey},"جهّز مفتاح الربط")];
+  else{body=[h("p",{class:"sub",style:"margin:12px 0"},"الربط شغّال. "+(bank.last?"آخر رسالة وصلت "+fmtD(bank.last)+".":"ما وصلت رسائل للحين."))];
+    if(bank.key)body.push(h("div",{class:"keybox"},h("p",{class:"warn",style:"margin:0 0 10px"},"هذا المفتاح يظهر مرة وحدة. حطه في الاختصار ولا ترسله لأحد."),
+      codeRow("الرابط",BANK_URL,"bk-url"),codeRow("المفتاح",bank.key,"bk-key"),
+      h("ol",{class:"steps"},steps.map(([t,d])=>h("li",{},h("b",{},t),h("span",{},d))))));
+    body.push(h("div",{class:"row",style:"margin-bottom:14px"},
+      h("button",{class:"ghost",type:"button",onclick:makeBankKey},"مفتاح جديد"),
+      h("button",{class:"ghost danger",type:"button",onclick:dropBankKey},bank.confirmOff?"متأكد؟ اضغط مرة ثانية":"ألغِ الربط")));
+    if(!bank.key)body.push(h("p",{class:"sub",style:"margin:0 0 12px"},"ضاع المفتاح أو تبي تربط جوال ثاني؟ اضغط «مفتاح جديد»، والقديم يتعطل فوراً."));}
+  return h("div",{class:"card"},body);}
+async function pullBank(){
+  if(!sb||!userId||!loaded||bankPulling)return;bankPulling=true;
+  try{const r=await sb.from("zm_bank_inbox").select("id,kind,ttype,amount,currency,title,cat,date,note").eq("status","new").order("created_at");
+    if(r.error||!r.data)return;
+    bankUnknown=r.data.filter(x=>x.kind==="unknown");
+    const rows=r.data.filter(x=>x.kind==="expense"||x.kind==="income");
+    if(rows.length){
+      const c=await sb.from("zm_bank_inbox").update({status:"done",title:null,amount:null,cat:null,note:null}).in("id",rows.map(x=>x.id)).eq("status","new").select("id");
+      if(c.error||!c.data)return;const got=new Set(c.data.map(x=>x.id));let n=0,sal=[];
+      rows.filter(x=>got.has(x.id)).forEach(x=>{const a=Number(x.amount);if(!(a>0))return;
+        const src=x.kind==="income"&&(S.money.sources||[]).find(z=>Math.abs(Number(z.amount)-a)<=Math.max(1,Number(z.amount)*0.01));
+        if(x.kind==="income"&&(x.ttype==="salary"||src)){sal.push((src?src.name:"راتبك")+" "+sar(a));return;}
+        S.items.push({id:uid(),kind:x.kind,title:String(x.title||"").slice(0,80)+(x.currency&&x.currency!=="SAR"?" ("+x.currency+")":""),amount:a,
+          cat:x.kind==="expense"?(EXP_CATS.indexOf(x.cat)>=0?x.cat:"أخرى"):"",date:isISO(x.date)?x.date:today(),at:Date.now(),src:"bank"});n++;});
+      if(n)change();else render();
+      const msg=[n?(n===1?"انسجلت عملية من البنك":"انسجلت "+n+" عمليات من البنك"):"",sal.length?"نزل "+sal.join("، ")+" (محسوب ضمن دخلك الشهري)":""].filter(Boolean).join(" · ");
+      if(msg)toast(msg);
+    }else if(tab==="money")render();
+  }catch(e){}finally{bankPulling=false;}}
+async function dropUnknown(x){bankUnknown=bankUnknown.filter(y=>y!==x);render();try{await sb.from("zm_bank_inbox").delete().eq("id",x.id);}catch(e){}}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")pullBank();});
+setInterval(()=>{if(document.visibilityState==="visible")pullBank();},60000);
 function notifyCard(){const n=ntf(),sup=pushSupported(),iosNeed=isIOS()&&!isStandalone();
   let status,btn=null;
   if(iosNeed){status="على الآيفون لازم تثبّت زِمام أول: من Safari اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية»، وافتحه من الأيقونة، وارجع هنا.";}
@@ -702,6 +774,7 @@ function viewAccount(){
     h("h2",{},"ملخص بياناتك"),
     h("div",{class:"tiles"},stat(tasks.length,"مهمة"),stat(done,"منجزة"),stat(S.sections.length,"قسم"),stat(debts,"دين مفتوح"),stat(S.money.fixed.length,"مصروف ثابت")),
     h("h2",{},"الإشعارات"),notifyCard(),
+    h("h2",{},"ربط رسائل البنك"),bankCard(),
     h("h2",{},"مواقيت الصلاة"),
     (()=>{const g=setg(),pt=prayerTimes(today());
       const opts=(g.city?[]:[{k:"",n:"اختر مدينتك"}]).concat(CITIES.map(c=>({k:c.k,n:c.n})),[{k:"gps",n:g.city==="gps"?"موقعي الحالي (محدد)":"موقعي الحالي (تحديد تلقائي)"}]);
@@ -902,9 +975,10 @@ function shiftEditor(x){
     h("div",{class:"grid2"},field("من الساعة","shs",fs),field("إلى الساعة","she",fe)),
     h("div",{class:"row"},h("button",{class:"ghost",type:"button",onclick:add},"أضف وقت دوام")));
 }
+const shortD=x=>{if(!isISO(x))return x||"";try{return new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn",{day:"numeric",month:"long"}).format(pd(x));}catch(e){return x;}};
 function moneyRow(it,cls,sign,extra){
   return h("div",{class:"mrow"+(it.settled?" settled":"")},
-    h("div",{class:"tbody"},h("div",{class:"ttitle"},it.title),h("small",{},[it.cat,it.person,it.date].filter(Boolean).join(" · ")),extra||null),
+    h("div",{class:"tbody"},h("div",{class:"ttitle"},it.title),h("small",{},[it.src==="bank"?"من البنك":"",it.cat,it.person,shortD(it.date)].filter(Boolean).join(" · ")),extra||null),
     h("span",{class:"amt "+cls},sign+sar(it.amount)),
     h("button",{class:"x",type:"button","aria-label":"حذف: "+it.title,onclick:()=>remove(it)},"×"));
 }
@@ -975,6 +1049,11 @@ function viewMoney(){
     inp.addEventListener("change",()=>{it.spent=Math.max(0,Number(inp.value)||0);change();});
     return moneyRow(it,"","",h("div",{class:"spent"},"انصرف منها",inp,"الباقي "+sar(Number(it.amount||0)-Number(it.spent||0))));
   }),"ما عندك عهد مسجّلة",addBtn("أضف",{kind:"custody"},"أضف عهدة"));
+  if(bankUnknown.length)out.push(h("div",{class:"gh"},h("h2",{},"رسائل بنك ما انفهمت"),h("span",{},bankUnknown.length===1?"رسالة وحدة":bankUnknown.length+" رسائل")),
+    h("p",{class:"sub"},"وصلت ولم نقدر نقرأها. سجّلها بنفسك أو تجاهلها."),
+    bankUnknown.map(x=>h("div",{class:"mrow"},h("div",{class:"tbody"},h("div",{class:"bnote"},x.note||"")),
+      h("div",{style:"display:flex;gap:6px"},h("button",{class:"ghost",type:"button",onclick:()=>{dropUnknown(x);openManual({kind:"expense",date:x.date||today()});}},"سجّلها"),
+        h("button",{class:"ghost",type:"button","aria-label":"تجاهل الرسالة",onclick:()=>dropUnknown(x)},"تجاهل")))));
   const moves=inM.concat(exM).sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.at||0)-(a.at||0));
   group("حركات الشهر",null,moves.map(it=>moneyRow(it,it.kind==="income"?"in":"out",it.kind==="income"?"+":"−")),"ما سجّلت دخل إضافي ولا مصروف هذا الشهر",
     h("div",{style:"display:flex;gap:6px"},addBtn("مصروف",{kind:"expense"},"أضف مصروف"),addBtn("دخل",{kind:"income"},"أضف دخل إضافي")));
