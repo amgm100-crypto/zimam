@@ -54,3 +54,22 @@ export function shape(o, todayStr) {
   const currency = /^[A-Z]{3}$/.test(String(o.currency || "")) ? String(o.currency) : "SAR";
   return { kind, ttype: type, amount, currency, title, cat, date, bank: clean(o.bank, 30) || null };
 }
+
+// نص إشعار العملية: وش انسجل، ووين، ومتى
+const fmtAmt = (n) => { const v = Number(n || 0); return v.toLocaleString("en-US", Number.isInteger(v) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ر.س"; };
+export function riyadhClock(ms) {
+  const d = new Date(ms + 3 * 3600e3), h = d.getUTCHours(), m = d.getUTCMinutes();
+  return ((h % 12) || 12) + ":" + String(m).padStart(2, "0") + (h < 12 ? " ص" : " م");
+}
+export function pushMsg(row, sources, nowMs) {
+  const at = riyadhClock(nowMs), url = "./?tab=money";
+  if (!row) return { title: "وصلت رسالة بنك ما انفهمت", body: "سجّلها بنفسك من المال ← رسائل بنك ما انفهمت · " + at, tag: "bank-" + nowMs, url };
+  const cur = row.currency && row.currency !== "SAR" ? " (" + row.currency + ")" : "";
+  if (row.kind === "income") {
+    const src = (Array.isArray(sources) ? sources : []).find((z) => Math.abs(Number(z && z.amount) - row.amount) <= Math.max(1, Number(z && z.amount) * 0.01));
+    if (row.ttype === "salary" || src)
+      return { title: "نزل " + (src && src.name ? src.name : "راتبك") + ": " + fmtAmt(row.amount), body: "محسوب ضمن دخلك الشهري، وما انسجل مرة ثانية · " + at, tag: "bank-" + nowMs, url };
+    return { title: "انسجل دخل: " + fmtAmt(row.amount) + cur, body: row.title + "\nفي المال ← حركات الشهر · " + at, tag: "bank-" + nowMs, url };
+  }
+  return { title: "انسجل مصروف: " + fmtAmt(row.amount) + cur, body: row.title + " · " + (row.cat || "أخرى") + "\nفي المال ← حركات الشهر · " + at, tag: "bank-" + nowMs, url };
+}

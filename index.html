@@ -442,7 +442,7 @@ const CITIES=[["unaizah","عنيزة",26.0843,43.9935],["riyadh","الرياض",
   ["arar","عرعر",30.9753,41.0381],["yanbu","ينبع",24.089,38.0618],["kharj","الخرج",24.15,47.3],["majmaah","المجمعة",25.9047,45.345],
   ["hafar","حفر الباطن",28.4342,45.9636],["qurayyat","القريات",31.3317,37.3428]].map(c=>({k:c[0],n:c[1],lat:c[2],lng:c[3]}));
 const PRAYERS=[["fajr","الفجر"],["dhuhr","الظهر"],["asr","العصر"],["maghrib","المغرب"],["isha","العشاء"]];
-const NOTIFY_DEF={task:15,morning:"09:00",adhan:"at",salary:true,fixedDay:27};
+const NOTIFY_DEF={task:15,morning:"09:00",adhan:"at",salary:true,fixedDay:27,bank:true};
 const setg=()=>S.settings||(S.settings={city:"",prayMin:30,notify:Object.assign({},NOTIFY_DEF)});
 const ntf=()=>{const g=setg();if(!g.notify)g.notify=Object.assign({},NOTIFY_DEF);return g.notify;};
 function loc(){const g=setg();if(g.city==="gps"&&isFinite(g.lat)&&isFinite(g.lng))return {lat:g.lat,lng:g.lng,tz:isFinite(g.tz)?g.tz:3,n:"موقعك"};
@@ -541,12 +541,12 @@ function applyData(d){
   if(d.settings&&typeof d.settings==="object"){const g=d.settings,nn=g.notify&&typeof g.notify==="object"?g.notify:{};
     S.settings={city:String(g.city||""),prayMin:[15,20,30,45,60].indexOf(Number(g.prayMin))>=0?Number(g.prayMin):30,
       notify:{task:[0,5,10,15,30,60].indexOf(Number(nn.task))>=0?Number(nn.task):15,morning:nn.morning===""||validTime(nn.morning)?nn.morning:"09:00",
-        adhan:["off","at","5","10","15"].indexOf(String(nn.adhan))>=0?String(nn.adhan):"at",salary:nn.salary!==false,fixedDay:Number(nn.fixedDay)>=0&&Number(nn.fixedDay)<=31?Number(nn.fixedDay):27}};
+        adhan:["off","at","5","10","15"].indexOf(String(nn.adhan))>=0?String(nn.adhan):"at",salary:nn.salary!==false,bank:nn.bank!==false,fixedDay:Number(nn.fixedDay)>=0&&Number(nn.fixedDay)<=31?Number(nn.fixedDay):27}};
     if(g.city==="gps"&&isFinite(g.lat)&&isFinite(g.lng)){S.settings.lat=Number(g.lat);S.settings.lng=Number(g.lng);S.settings.tz=isFinite(g.tz)?Number(g.tz):3;}}
   S.shifts=Array.isArray(d.shifts)?JSON.parse(JSON.stringify(d.shifts)).filter(x=>x&&x.section&&Array.isArray(x.days)&&validTime(x.start)&&validTime(x.end)):[];
 }
 async function enter(id){
-  $("auth").hidden=true;S=fresh();loading=true;loaded=false;tab="today";note("");setSync("");render();
+  $("auth").hidden=true;S=fresh();loading=true;loaded=false;tab=startTab();note("");setSync("");render();
   const timer=setTimeout(()=>{if(loading)note("التحميل ماخذ وقت. تأكد من اتصالك بالإنترنت.");},10000);
   try{
     const r=await sb.from("zm_state").select("data").eq("user_id",id).maybeSingle();
@@ -672,6 +672,9 @@ async function ai2(fn,body){try{const r=await sb.functions.invoke(fn,{body});ret
 
 /* ---------- رسائل البنك ---------- */
 const BANK_URL=SB_URL+"/functions/v1/zimam-bank";
+// فتح التطبيق من إشعار عملية بنك يوديك للمال مباشرة
+function startTab(){try{const q=new URLSearchParams(location.search),t=q.get("tab");if(t){history.replaceState(null,"",location.pathname);if(["today","board","sections","money","account"].indexOf(t)>=0)return t;}}catch(e){}return "today";}
+if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",e=>{const t=e.data&&e.data.goto;if(t&&loaded&&["money","today"].indexOf(t)>=0){tab=t;render();pullBank();}});
 let bank={state:"?",last:null,key:null,confirmOff:false},bankUnknown=[],bankPulling=false;
 const b64u=b=>btoa(String.fromCharCode.apply(null,b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const sha256=async t=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)))).map(x=>x.toString(16).padStart(2,"0")).join("");
@@ -749,6 +752,7 @@ function notifyCard(){const n=ntf(),sup=pushSupported(),iosNeed=isIOS()&&!isStan
       opt("n-task","تذكير قبل المهمة",[{k:"0",n:"بدون"},{k:"5",n:"قبل 5 دقائق"},{k:"10",n:"قبل 10 دقائق"},{k:"15",n:"قبل ربع ساعة"},{k:"30",n:"قبل نص ساعة"},{k:"60",n:"قبل ساعة"}],String(n.task),v=>{n.task=Number(v);}),
       opt("n-morning","ملخص مهام اليوم",[{k:"",n:"بدون"},{k:"06:00",n:"6 الصبح"},{k:"07:00",n:"7 الصبح"},{k:"08:00",n:"8 الصبح"},{k:"09:00",n:"9 الصبح"},{k:"10:00",n:"10 الصبح"}],n.morning,v=>{n.morning=v;}),
       opt("n-adhan","تنبيه الأذان",[{k:"off",n:"بدون"},{k:"at",n:"عند الأذان"},{k:"5",n:"قبله بـ5 دقائق"},{k:"10",n:"قبله بـ10 دقائق"},{k:"15",n:"قبله بربع ساعة"}],n.adhan,v=>{n.adhan=v;}),
+      opt("n-bank","إشعار لكل عملية بنك تنسجل",[{k:"1",n:"شغّال"},{k:"0",n:"بدون"}],n.bank!==false?"1":"0",v=>{n.bank=v==="1";}),
       opt("n-salary","تنبيه يوم الراتب",[{k:"1",n:"شغّال"},{k:"0",n:"بدون"}],n.salary?"1":"0",v=>{n.salary=v==="1";}),
       opt("n-fixed","تذكير بالمصروفات الثابتة اللي ما انسددت",[{k:"0",n:"بدون"}].concat([20,22,24,25,26,27,28].map(d=>({k:String(d),n:"من يوم "+d}))),String(n.fixedDay),v=>{n.fixedDay=Number(v);})),
     h("p",{class:"sub",style:"margin:0 0 12px"},"التنبيهات توصلك حتى لو زِمام مقفل. ويوم الراتب تحدده لكل مصدر دخل من صفحة المال."));}
