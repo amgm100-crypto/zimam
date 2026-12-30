@@ -405,6 +405,15 @@ nav button{white-space:nowrap}
 @media (max-width:420px){nav button[data-tab]{font-size:10.5px;padding-inline:0}nav svg{width:21px;height:21px}}
 .newcycle{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;margin-top:10px;text-align:start;font:inherit;color:var(--ink);background:color-mix(in srgb,var(--accent) 14%,var(--surface));border:1px dashed color-mix(in srgb,var(--accent) 70%,transparent);border-radius:16px;padding:12px 14px;cursor:pointer}
 .newcycle span{font-size:13px;color:var(--muted)}
+.askcard{padding:14px;margin-top:10px;border:1px solid color-mix(in srgb,var(--accent) 55%,var(--line))}
+.askhead{display:flex;align-items:center;gap:10px}.askhead .ttitle{font-size:17px;font-weight:700}
+.askq{margin:12px 0 8px;font-weight:600}
+.askgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.askopt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:start;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:10px 12px;min-height:56px;cursor:pointer}
+.askopt b{font-size:14px}.askopt small{font-size:12px;color:var(--muted);line-height:1.4}
+.askopt.yes{background:color-mix(in srgb,var(--good) 12%,var(--surface));border-color:color-mix(in srgb,var(--good) 45%,transparent)}
+.askopt.back{justify-content:center}
+.askline{width:100%;text-align:start;font:inherit;cursor:pointer;border:1px dashed color-mix(in srgb,var(--accent) 70%,transparent);background:color-mix(in srgb,var(--accent) 12%,var(--surface));color:var(--ink)}
 .warn{margin:6px 0;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--danger) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--danger) 35%,transparent);font-size:14px}
 select.mini{margin-top:4px;min-width:132px;min-height:34px;padding:2px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:13px;max-width:100%}
 .nextp.pay{margin-top:6px;background:color-mix(in srgb,var(--good) 9%,var(--surface))}
@@ -583,7 +592,7 @@ const CHECK='<svg viewBox="0 0 24 24" fill="none" stroke-width="3.5" stroke-line
 
 /* ---------- storage + auth ---------- */
 let me=null,isAdmin=false,admin={rows:null,state:"idle"},userName="",sb=null,userId=null,authMode="in",authBusy=false,rec=null,recChunks=[],recTimer=0,recCancel=false;
-const fresh=()=>({items:[],sections:defaults(),money:{sources:[],fixed:[],subs:[]},shifts:[],settings:{city:"",prayMin:30,notify:Object.assign({},NOTIFY_DEF)}});
+const fresh=()=>({items:[],sections:defaults(),money:{sources:[],fixed:[],subs:[],ask:[]},shifts:[],settings:{city:"",prayMin:30,notify:Object.assign({},NOTIFY_DEF)}});
 function setSync(t,err){const s=$("sync");s.textContent=t;s.className="sync"+(err?" err":"");}
 function note(t){const n=$("notice");n.textContent=t;n.hidden=!t;}
 async function save(){
@@ -605,6 +614,7 @@ function applyData(d){
   if(Array.isArray(d.sections)&&d.sections.length)S.sections=d.sections.filter(x=>x&&x.k&&x.n).map((x,i)=>({k:String(x.k),n:String(x.n).slice(0,40),ic:ICONS[x.ic]?x.ic:((defaults().find(y=>y.k===x.k)||{}).ic||"star"),c:Number(x.c)>=0?Number(x.c)%10:i%10}));
   if(d.money&&typeof d.money==="object"){const sal=Number(d.money.salary)||0;S.money.sources=Array.isArray(d.money.sources)?JSON.parse(JSON.stringify(d.money.sources)).filter(x=>x&&x.name&&Number(x.amount)>0):(sal>0?[{id:uid(),name:"الراتب",amount:sal}]:[]);S.money.fixed=Array.isArray(d.money.fixed)?JSON.parse(JSON.stringify(d.money.fixed)):[];
     S.money.cycleStart=isISO(d.money.cycleStart)?d.money.cycleStart:null;
+    S.money.ask=Array.isArray(d.money.ask)?d.money.ask.filter(x=>x&&x.id&&Number(x.amount)>0).slice(-30):[];
     S.money.subs=Array.isArray(d.money.subs)?JSON.parse(JSON.stringify(d.money.subs)).filter(x=>x&&x.name&&Number(x.amount)>0&&isISO(x.start)).map(x=>Object.assign({cur:"SAR",cycle:"monthly",color:0,active:true,done:{}},x,{done:x.done&&typeof x.done==="object"?x.done:{}})):[];}
   if(d.settings&&typeof d.settings==="object"){const g=d.settings,nn=g.notify&&typeof g.notify==="object"?g.notify:{};
     S.settings={city:String(g.city||""),prayMin:[15,20,30,45,60].indexOf(Number(g.prayMin))>=0?Number(g.prayMin):30,
@@ -806,16 +816,17 @@ async function pullBank(){
     const rows=r.data.filter(x=>x.kind==="expense"||x.kind==="income");
     if(rows.length){
       const c=await sb.from("zm_bank_inbox").update({status:"done",title:null,amount:null,cat:null,note:null}).in("id",rows.map(x=>x.id)).eq("status","new").select("id");
-      if(c.error||!c.data)return;const got=new Set(c.data.map(x=>x.id));let n=0,sal=[],newCycle=false;
+      if(c.error||!c.data)return;const got=new Set(c.data.map(x=>x.id));let n=0,sal=[],newCycle=false,askN=0;
       rows.filter(x=>got.has(x.id)).forEach(x=>{const a=Number(x.amount);if(!(a>0))return;
         const src=x.kind==="income"&&(S.money.sources||[]).find(z=>Math.abs(Number(z.amount)-a)<=Math.max(1,Number(z.amount)*0.01));
         if(x.kind==="income"&&(x.ttype==="salary"||src)){sal.push((src?src.name:"راتبك")+" "+sar(a));
           const dd=isISO(x.date)?x.date:today(),cs=cycle(),ms=mainSrc();if((src?src===ms:x.ttype==="salary")&&(!cs.salary||dd>addDays(cs.start,20))){S.money.cycleStart=dd;newCycle=true;}return;}
         if(x.kind==="expense"&&matchSub(x,a)){n++;return;}
+        if(x.kind==="income"&&(x.ttype==="transfer_in"||x.ttype==="deposit")){(S.money.ask=S.money.ask||[]).push({id:uid(),amount:a,title:String(x.title||"حوالة واردة").slice(0,80),date:isISO(x.date)?x.date:today(),ttype:x.ttype});askN++;return;}
         S.items.push({id:uid(),kind:x.kind,title:String(x.title||"").slice(0,80)+(x.currency&&x.currency!=="SAR"?" ("+x.currency+")":""),amount:a,
           cat:x.kind==="expense"?(EXP_CATS.indexOf(x.cat)>=0?x.cat:"أخرى"):"",date:isISO(x.date)?x.date:today(),at:Date.now(),src:"bank"});n++;});
-      if(n||newCycle)change();else render();
-      const msg=[n?(n===1?"انسجلت عملية من البنك":"انسجلت "+n+" عمليات من البنك"):"",sal.length?"نزل "+sal.join("، ")+(newCycle?"، وبدأ شهرك الجديد وتصفّرت الالتزامات":" (محسوب ضمن دخلك الشهري)"):""].filter(Boolean).join(" · ");
+      if(n||newCycle||askN)change();else render();
+      const msg=[n?(n===1?"انسجلت عملية من البنك":"انسجلت "+n+" عمليات من البنك"):"",askN?(askN===1?"وصلتك حوالة، حدّد وش هي في «المال»":"وصلتك "+askN+" حوالات، حدّد وش هي في «المال»"):"",sal.length?"نزل "+sal.join("، ")+(newCycle?"، وبدأ شهرك الجديد وتصفّرت الالتزامات":" (محسوب ضمن دخلك الشهري)"):""].filter(Boolean).join(" · ");
       if(msg)toast(msg);
     }else if(tab==="money")render();
   }catch(e){}finally{bankPulling=false;}}
@@ -962,6 +973,7 @@ function viewToday(){
       total?[(total-dn)+" باقية",late.length?late.length+" متأخرة":null,stalledN?stalledN+" متعثرة":null].filter(Boolean).join(" · "):(isT&&!live?"اضغط «أضف» وقل اللي عندك":null)].filter(Boolean).join(" · ")))),
     isT?nextPrayerLine():null,
     isT&&payLine()?h("div",{class:"nextp pay"},payLine()):null,
+    isT&&(S.money.ask||[]).length?h("button",{type:"button",class:"nextp askline",onclick:()=>{tab="money";render();$("view").scrollTop=0;}},"وصلتك "+(S.money.ask.length===1?"حوالة":S.money.ask.length+" حوالات")+" تحتاج تحديد: دخل لك ولا لا؟ ←"):null,
     setg().city?null:h("button",{class:"try",type:"button",onclick:()=>{tab="account";render();$("view").scrollTop=0;}},"اختر مدينتك",h("small",{},"الفترات الحين على مواقيت الرياض. حدد مدينتك عشان تنضبط على مواقيت الصلاة عندك.")),
     h("div",{class:"daynav"},nb("اليوم السابق",'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',addDays(d,-1)),
       h("div",{class:"dn"},h("b",{},relDay(d)),isT||d===tomorrow()||d===addDays(t,-1)?h("span",{},fmtDay(d)):null),
@@ -1065,6 +1077,27 @@ function shiftEditor(x){
 }
 const shortD=x=>{if(!isISO(x))return x||"";try{return new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn",{day:"numeric",month:"long"}).format(pd(x));}catch(e){return x;}};
 
+
+/* ---------- حوالة واردة: دخل لي ولا لا؟ ---------- */
+let askOpen={};
+function askDone(q,msg){S.money.ask=(S.money.ask||[]).filter(x=>x.id!==q.id);delete askOpen[q.id];change();toast(msg);}
+function askCard(q){const st=askOpen[q.id]||null,owed=S.items.filter(i=>i.kind==="debt"&&i.dir==="owed"&&debtLeft(i)>0);
+  const opt=(label,sub,fn,cls)=>h("button",{type:"button",class:"askopt"+(cls?" "+cls:""),onclick:fn},h("b",{},label),sub?h("small",{},sub):null);
+  const base={amount:q.amount,date:q.date,at:Date.now(),src:"bank"};
+  let body;
+  if(st==="debt")body=[h("p",{class:"askq"},"أي دين سدّده لك؟"),h("div",{class:"askgrid"},owed.map(d=>opt(d.person||d.title,"باقي "+sar(debtLeft(d)),()=>{addPayment(d,q.amount,q.date);askDone(q,"انسجل سداد "+sar(q.amount)+" من "+(d.person||d.title));})),
+      opt("رجوع","",()=>{askOpen[q.id]=null;render();},"back"))];
+  else if(st==="other"){const inp=h("input",{type:"text",id:"askt-"+q.id,maxlength:"60",placeholder:"مثال: مبلغ رجّعه صاحب المحل"});
+    body=[h("p",{class:"askq"},"وش هي؟ ما راح تنحسب دخل ولا مصروف."),h("div",{class:"fld"},h("label",{for:"askt-"+q.id},"اكتب وصف قصير"),inp),
+      h("div",{class:"row"},h("button",{class:"btn",type:"button",onclick:()=>{askDone(q,"تمام، ما انحسبت"+(inp.value.trim()?": "+inp.value.trim():""));}},"احفظ"),h("button",{class:"ghost",type:"button",onclick:()=>{askOpen[q.id]=null;render();}},"رجوع"))];}
+  else body=[h("p",{class:"askq"},"هل هذا المبلغ دخل لك؟"),h("div",{class:"askgrid"},
+      opt("نعم، دخل لي","ينحسب ضمن دخلك هذا الشهر",()=>{S.items.push(Object.assign({id:uid(),kind:"income",title:q.title,cat:""},base));askDone(q,"انسجل دخل "+sar(q.amount));},"yes"),
+      opt("عهدة","فلوس شغل أصرف منها وأردها",()=>{S.items.push(Object.assign({id:uid(),kind:"custody",title:"عهدة: "+q.title,spent:0},base));askDone(q,"انسجلت عهدة "+sar(q.amount)+" في «العُهد»");}),
+      opt("أمانة لشخص","مبلغ لغيري أوصله له",()=>{S.items.push(Object.assign({id:uid(),kind:"custody",title:"أمانة: "+q.title,spent:0},base));askDone(q,"انسجلت أمانة "+sar(q.amount)+" في «العُهد»");}),
+      opt("سداد دين لي",owed.length?"أحد رجّع لي فلوس":"ما عندك ديون لك مسجّلة",()=>{if(!owed.length){toast("ما عندك ديون لك مسجّلة. سجّلها من «ديون لي» أو اختر غيرها");return;}askOpen[q.id]="debt";render();}),
+      opt("تحويل بين حساباتي","ما ينحسب",()=>askDone(q,"تمام، تحويل بين حساباتك وما انحسب")),
+      opt("شي ثاني","أكتب وش هي",()=>{askOpen[q.id]="other";render();}))];
+  return h("div",{class:"card askcard"},h("div",{class:"askhead"},catIcon("__in"),h("div",{class:"tbody"},h("div",{class:"ttitle"},"وصلتك "+sar(q.amount)),h("small",{},q.title+" · "+shortD(q.date)))),body);}
 /* ---------- الاشتراكات ---------- */
 const USD=3.75,SUB_COLORS=["#0f5257","#c9603f","#3b82c4","#2f9e6e","#8a5cc2","#d08a1e","#c2578f","#14272b"];
 const CYCLES=[{k:"monthly",n:"شهري"},{k:"yearly",n:"سنوي"},{k:"weekly",n:"أسبوعي"}];
@@ -1247,6 +1280,7 @@ function viewMoney(){
     h("div",{class:"bar",role:"img","aria-label":"الثابتة "+Math.round(pf)+"% والمتغيرة "+Math.round(pv)+"% من الدخل"},
       h("span",{style:"width:"+pf+"%"}),h("span",{class:"b2",style:"width:"+pv+"%"})),
     payLine()?h("div",{class:"lbl",style:"margin-top:10px"},payLine()):null)];
+  if((M.ask||[]).length)out.push(h("div",{class:"gh",style:"margin-top:18px"},h("h2",{},"حوالات تحتاج تحديد"),h("span",{},M.ask.length===1?"حوالة وحدة":M.ask.length+" حوالات")),...M.ask.map(askCard));
   if(M.sources.length&&C.start!==today()&&(!C.salary||daysBetween(C.start,today())>=20))out.push(h("button",{class:"newcycle",type:"button",onclick:()=>startNewCycle(today())},
     h("b",{},"نزل الراتب اليوم؟"),h("span",{},"ابدأ شهر جديد: تتصفّر الالتزامات ويتحسب الراتب من اليوم")));
   /* نبضك المالي */

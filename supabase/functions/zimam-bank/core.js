@@ -69,6 +69,8 @@ export function pushMsg(row, sources, nowMs) {
     const src = (Array.isArray(sources) ? sources : []).find((z) => Math.abs(Number(z && z.amount) - row.amount) <= Math.max(1, Number(z && z.amount) * 0.01));
     if (row.ttype === "salary" || src)
       return { title: "نزل " + (src && src.name ? src.name : "راتبك") + ": " + fmtAmt(row.amount), body: "محسوب ضمن دخلك الشهري، وما انسجل مرة ثانية · " + at, tag: "bank-" + nowMs, url };
+    if (row.ttype === "transfer_in" || row.ttype === "deposit")
+      return { title: (row.ttype === "deposit" ? "انضاف لحسابك: " : "وصلتك حوالة: ") + fmtAmt(row.amount) + cur, body: row.title + "\nافتح زِمام وحدّد: دخل لك، عهدة، أمانة، ولا سداد دين؟ · " + at, tag: "bank-" + nowMs, url };
     return { title: "انسجل دخل: " + fmtAmt(row.amount) + cur, body: row.title + "\nفي المال ← حركات الشهر · " + at, tag: "bank-" + nowMs, url };
   }
   return { title: "انسجل مصروف: " + fmtAmt(row.amount) + cur, body: row.title + " · " + (row.cat || "أخرى") + "\nفي المال ← حركات الشهر · " + at, tag: "bank-" + nowMs, url };
