@@ -414,6 +414,8 @@ nav button{white-space:nowrap}
 .askopt.yes{background:color-mix(in srgb,var(--good) 12%,var(--surface));border-color:color-mix(in srgb,var(--good) 45%,transparent)}
 .askopt.back{justify-content:center}
 .askline{width:100%;text-align:start;font:inherit;cursor:pointer;border:1px dashed color-mix(in srgb,var(--accent) 70%,transparent);background:color-mix(in srgb,var(--accent) 12%,var(--surface));color:var(--ink)}
+.askopt.ign{grid-column:1/-1;flex-direction:row;align-items:baseline;justify-content:space-between;gap:8px;min-height:46px;background:none;border-style:dashed}
+.igtoggle{margin-top:12px}.igrow{opacity:.9}.igtag{background:color-mix(in srgb,var(--muted) 16%,transparent);color:var(--muted)}
 .warn{margin:6px 0;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--danger) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--danger) 35%,transparent);font-size:14px}
 select.mini{margin-top:4px;min-width:132px;min-height:34px;padding:2px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:13px;max-width:100%}
 .nextp.pay{margin-top:6px;background:color-mix(in srgb,var(--good) 9%,var(--surface))}
@@ -592,7 +594,7 @@ const CHECK='<svg viewBox="0 0 24 24" fill="none" stroke-width="3.5" stroke-line
 
 /* ---------- storage + auth ---------- */
 let me=null,isAdmin=false,admin={rows:null,state:"idle"},userName="",sb=null,userId=null,authMode="in",authBusy=false,rec=null,recChunks=[],recTimer=0,recCancel=false;
-const fresh=()=>({items:[],sections:defaults(),money:{sources:[],fixed:[],subs:[],ask:[]},shifts:[],settings:{city:"",prayMin:30,notify:Object.assign({},NOTIFY_DEF)}});
+const fresh=()=>({items:[],sections:defaults(),money:{sources:[],fixed:[],subs:[],ask:[],ignored:[]},shifts:[],settings:{city:"",prayMin:30,notify:Object.assign({},NOTIFY_DEF)}});
 function setSync(t,err){const s=$("sync");s.textContent=t;s.className="sync"+(err?" err":"");}
 function note(t){const n=$("notice");n.textContent=t;n.hidden=!t;}
 async function save(){
@@ -615,6 +617,7 @@ function applyData(d){
   if(d.money&&typeof d.money==="object"){const sal=Number(d.money.salary)||0;S.money.sources=Array.isArray(d.money.sources)?JSON.parse(JSON.stringify(d.money.sources)).filter(x=>x&&x.name&&Number(x.amount)>0):(sal>0?[{id:uid(),name:"الراتب",amount:sal}]:[]);S.money.fixed=Array.isArray(d.money.fixed)?JSON.parse(JSON.stringify(d.money.fixed)):[];
     S.money.cycleStart=isISO(d.money.cycleStart)?d.money.cycleStart:null;
     S.money.ask=Array.isArray(d.money.ask)?d.money.ask.filter(x=>x&&x.id&&Number(x.amount)>0).slice(-30):[];
+    S.money.ignored=Array.isArray(d.money.ignored)?d.money.ignored.filter(x=>x&&x.id&&Number(x.amount)>0).slice(-100):[];
     S.money.subs=Array.isArray(d.money.subs)?JSON.parse(JSON.stringify(d.money.subs)).filter(x=>x&&x.name&&Number(x.amount)>0&&isISO(x.start)).map(x=>Object.assign({cur:"SAR",cycle:"monthly",color:0,active:true,done:{}},x,{done:x.done&&typeof x.done==="object"?x.done:{}})):[];}
   if(d.settings&&typeof d.settings==="object"){const g=d.settings,nn=g.notify&&typeof g.notify==="object"?g.notify:{};
     S.settings={city:String(g.city||""),prayMin:[15,20,30,45,60].indexOf(Number(g.prayMin))>=0?Number(g.prayMin):30,
@@ -1079,8 +1082,18 @@ const shortD=x=>{if(!isISO(x))return x||"";try{return new Intl.DateTimeFormat("a
 
 
 /* ---------- حوالة واردة: دخل لي ولا لا؟ ---------- */
-let askOpen={};
-function askDone(q,msg){S.money.ask=(S.money.ask||[]).filter(x=>x.id!==q.id);delete askOpen[q.id];change();toast(msg);}
+let askOpen={},showIgnored=false;
+function askDone(q,msg,tag){S.money.ask=(S.money.ask||[]).filter(x=>x.id!==q.id);delete askOpen[q.id];
+  if(tag)(S.money.ignored=S.money.ignored||[]).push(Object.assign({},q,{tag,at:Date.now()}));if(S.money.ignored&&S.money.ignored.length>100)S.money.ignored=S.money.ignored.slice(-100);
+  change();toast(msg);}
+function ignoredList(){const L=(S.money.ignored||[]).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.at||0)-(a.at||0));if(!L.length)return [];
+  const head=h("button",{type:"button",class:"ghost more igtoggle","aria-expanded":showIgnored?"true":"false",onclick:()=>{showIgnored=!showIgnored;render();}},
+    (showIgnored?"أخفِ ":"اعرض ")+"الحوالات المتجاهلة ("+L.length+")");
+  if(!showIgnored)return [head];
+  return [head,h("p",{class:"sub",style:"margin:6px 0"},"حوالات وصلتك وما انحسبت دخل. تقدر ترجّع أي وحدة للسؤال."),...L.map(x=>h("div",{class:"mrow igrow"},catIcon("__def"),
+    h("div",{class:"tbody"},h("div",{class:"ttitle"},sar(x.amount),h("span",{class:"srcb igtag"},x.tag)),h("small",{},x.title+" · "+shortD(x.date))),
+    h("button",{class:"ghost",type:"button",onclick:()=>{S.money.ignored=S.money.ignored.filter(y=>y.id!==x.id);const r=Object.assign({},x);delete r.tag;delete r.at;(S.money.ask=S.money.ask||[]).push(r);change();toast("رجعت الحوالة للسؤال فوق");}},"رجّعها"),
+    h("button",{class:"x",type:"button","aria-label":"حذف نهائي: "+sar(x.amount),onclick:()=>{S.money.ignored=S.money.ignored.filter(y=>y.id!==x.id);change();toast("انحذفت من القائمة");}},"×")))];}
 function askCard(q){const st=askOpen[q.id]||null,owed=S.items.filter(i=>i.kind==="debt"&&i.dir==="owed"&&debtLeft(i)>0);
   const opt=(label,sub,fn,cls)=>h("button",{type:"button",class:"askopt"+(cls?" "+cls:""),onclick:fn},h("b",{},label),sub?h("small",{},sub):null);
   const base={amount:q.amount,date:q.date,at:Date.now(),src:"bank"};
@@ -1089,14 +1102,15 @@ function askCard(q){const st=askOpen[q.id]||null,owed=S.items.filter(i=>i.kind==
       opt("رجوع","",()=>{askOpen[q.id]=null;render();},"back"))];
   else if(st==="other"){const inp=h("input",{type:"text",id:"askt-"+q.id,maxlength:"60",placeholder:"مثال: مبلغ رجّعه صاحب المحل"});
     body=[h("p",{class:"askq"},"وش هي؟ ما راح تنحسب دخل ولا مصروف."),h("div",{class:"fld"},h("label",{for:"askt-"+q.id},"اكتب وصف قصير"),inp),
-      h("div",{class:"row"},h("button",{class:"btn",type:"button",onclick:()=>{askDone(q,"تمام، ما انحسبت"+(inp.value.trim()?": "+inp.value.trim():""));}},"احفظ"),h("button",{class:"ghost",type:"button",onclick:()=>{askOpen[q.id]=null;render();}},"رجوع"))];}
+      h("div",{class:"row"},h("button",{class:"btn",type:"button",onclick:()=>{const v=inp.value.trim().slice(0,40);askDone(q,"تمام، ما انحسبت"+(v?": "+v:""),v||"شي ثاني");}},"احفظ"),h("button",{class:"ghost",type:"button",onclick:()=>{askOpen[q.id]=null;render();}},"رجوع"))];}
   else body=[h("p",{class:"askq"},"هل هذا المبلغ دخل لك؟"),h("div",{class:"askgrid"},
       opt("نعم، دخل لي","ينحسب ضمن دخلك هذا الشهر",()=>{S.items.push(Object.assign({id:uid(),kind:"income",title:q.title,cat:""},base));askDone(q,"انسجل دخل "+sar(q.amount));},"yes"),
       opt("عهدة","فلوس شغل أصرف منها وأردها",()=>{S.items.push(Object.assign({id:uid(),kind:"custody",title:"عهدة: "+q.title,spent:0},base));askDone(q,"انسجلت عهدة "+sar(q.amount)+" في «العُهد»");}),
       opt("أمانة لشخص","مبلغ لغيري أوصله له",()=>{S.items.push(Object.assign({id:uid(),kind:"custody",title:"أمانة: "+q.title,spent:0},base));askDone(q,"انسجلت أمانة "+sar(q.amount)+" في «العُهد»");}),
       opt("سداد دين لي",owed.length?"أحد رجّع لي فلوس":"ما عندك ديون لك مسجّلة",()=>{if(!owed.length){toast("ما عندك ديون لك مسجّلة. سجّلها من «ديون لي» أو اختر غيرها");return;}askOpen[q.id]="debt";render();}),
-      opt("تحويل بين حساباتي","ما ينحسب",()=>askDone(q,"تمام، تحويل بين حساباتك وما انحسب")),
-      opt("شي ثاني","أكتب وش هي",()=>{askOpen[q.id]="other";render();}))];
+      opt("تحويل بين حساباتي","ما ينحسب",()=>askDone(q,"تمام، تحويل بين حساباتك وما انحسب","بين حساباتي")),
+      opt("شي ثاني","أكتب وش هي",()=>{askOpen[q.id]="other";render();}),
+      opt("تجاهل","لا ينضاف ولا شي، وتلقاه في «المتجاهلة»",()=>askDone(q,"انتجاهلت الحوالة، وتلقاها في «الحوالات المتجاهلة»","متجاهلة"),"ign"))];
   return h("div",{class:"card askcard"},h("div",{class:"askhead"},catIcon("__in"),h("div",{class:"tbody"},h("div",{class:"ttitle"},"وصلتك "+sar(q.amount)),h("small",{},q.title+" · "+shortD(q.date)))),body);}
 /* ---------- الاشتراكات ---------- */
 const USD=3.75,SUB_COLORS=["#0f5257","#c9603f","#3b82c4","#2f9e6e","#8a5cc2","#d08a1e","#c2578f","#14272b"];
@@ -1281,6 +1295,7 @@ function viewMoney(){
       h("span",{style:"width:"+pf+"%"}),h("span",{class:"b2",style:"width:"+pv+"%"})),
     payLine()?h("div",{class:"lbl",style:"margin-top:10px"},payLine()):null)];
   if((M.ask||[]).length)out.push(h("div",{class:"gh",style:"margin-top:18px"},h("h2",{},"حوالات تحتاج تحديد"),h("span",{},M.ask.length===1?"حوالة وحدة":M.ask.length+" حوالات")),...M.ask.map(askCard));
+  out.push(...ignoredList());
   if(M.sources.length&&C.start!==today()&&(!C.salary||daysBetween(C.start,today())>=20))out.push(h("button",{class:"newcycle",type:"button",onclick:()=>startNewCycle(today())},
     h("b",{},"نزل الراتب اليوم؟"),h("span",{},"ابدأ شهر جديد: تتصفّر الالتزامات ويتحسب الراتب من اليوم")));
   /* نبضك المالي */
